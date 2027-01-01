@@ -1,3 +1,4 @@
+#include "updater.h"
 #include "releases.h"
 #include <ctime>
 // Wireless Battery - tray app showing the battery level of wireless mice, headsets and Bluetooth devices.
@@ -310,7 +311,7 @@ void UpdatePlaceholder() {
     bool any = g_environmentAdded[0]||g_environmentAdded[1];
     for (auto& [k, e] : g_entries) any |= e.added;
     if (!any && !g_placeholder) {
-        if (!g_placeholderIcon) g_placeholderIcon = RenderIcon(L"-", -1, Foreground(), Foreground(), true);
+        if (!g_placeholderIcon) g_placeholderIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
         TrayCall(NIM_ADD, PLACEHOLDER_ID, g_placeholderIcon, L"BattSkyra\n"+i18n::T(L"No devices with battery info found"));
         g_placeholder = true;
     } else if (any && g_placeholder) {
@@ -439,10 +440,16 @@ void CheckNotices(const environment::Snapshot& data){
     }
 }
 constexpr UINT WM_RELEASE_RESULT=WM_APP+11;
-struct ReleaseCheck {bool previews;releases::Result result;};
+struct ReleaseCheck {unsigned generation;bool manual,previews;releases::Result result;};
+std::atomic<unsigned> updateGeneration{0};
+std::atomic<int> manualRequest{0};
+releases::Result availableRelease;
 void ReleaseResult(const ReleaseCheck& check){
-    if(!g_config.autoUpdates||check.previews!=g_config.includePreviews)return;
+    if(check.generation!=updateGeneration.load()||check.previews!=g_config.includePreviews||(!check.manual&&!g_config.autoUpdates))return;
     const auto& result=check.result;
+    availableRelease=result;
+    updater::Complete(result);
+    if(!g_config.autoUpdates)return;
     if(!result.ok){settingsui::ReleaseStatus(L"GitHub недоступен. Повтор через 6 ч.",L"");return;}
     if(result.tag.empty()){
         settingsui::ReleaseStatus(check.previews?L"Пока нет выпусков":L"Стабильных выпусков пока нет",L"");return;
@@ -452,8 +459,11 @@ void ReleaseResult(const ReleaseCheck& check){
     }
     auto caption=i18n::T(L"Доступна ")+result.tag+(result.preview?L" · Pre-release":L"");
     settingsui::ReleaseStatus(caption,result.tag);
-    if(result.tag!=notifiedVersion&&updateNotice.Show(i18n::T(L"BattSkyra · обновление"),caption+i18n::T(L" — открыть на GitHub")))
-        notifiedVersion=result.tag;
+    if(result.tag!=notifiedVersion&&!check.manual&&!updater::Skipped(result.tag)){
+        updater::Show(g_hwnd,result,false,!ReadLightAppsTheme(),true);
+        updateNotice.Show(i18n::T(L"BattSkyra · обновление"),caption+i18n::T(L" — посмотреть изменения"));
+    }
+    notifiedVersion=result.tag;
 }
 void WarnLow(const std::map<std::wstring,bool>& seen){
     std::vector<TrayEntry*> pending;
@@ -615,6 +625,7 @@ std::atomic<int> updateChannel{0}; // 0 off, 1 stable, 2 stable and preview
 void ConfigureUpdates(){
     int channel=g_config.autoUpdates?(g_config.includePreviews?2:1):0;
     if(updateChannel.exchange(channel)==channel)return;
+    ++updateGeneration;manualRequest=0;updater::Close();availableRelease={};
     updateNotice.Clear();notifiedVersion.clear();
     settingsui::ReleaseStatus(channel?L"Проверяем GitHub…":L"Проверка отключена",L"");
     if(updateEvent)SetEvent(updateEvent);
@@ -624,12 +635,13 @@ DWORD WINAPI UpdateWorker(LPVOID){
     for(;;){
         DWORD wake=WaitForMultipleObjects(2,events,FALSE,wait);
         if(wake==WAIT_OBJECT_0||wake==WAIT_FAILED)return 0;
-        int channel=updateChannel.load();
+        unsigned generation=updateGeneration.load();
+        int manual=manualRequest.exchange(0),channel=manual?manual:updateChannel.load();
         if(!channel){wait=INFINITE;continue;}
         auto result=releases::Check(channel==2);
-        wait=(result.ok?24:6)*3600000u;
-        if(channel!=updateChannel.load())continue;
-        auto* message=new ReleaseCheck{channel==2,std::move(result)};
+        wait=updateChannel.load()?(result.ok?24:6)*3600000u:INFINITE;
+        if(generation!=updateGeneration.load())continue;
+        auto* message=new ReleaseCheck{generation,manual!=0,channel==2,std::move(result)};
         if(!PostMessageW(g_hwnd,WM_RELEASE_RESULT,0,(LPARAM)message))delete message;
     }
 }
@@ -681,7 +693,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             closing=true;
             KillTimer(h,TIMER_WIDGET);KillTimer(h,TIMER_DEBOUNCE);
             SetEvent(g_stopEvt);environment::RequestStop();
-            settingsui::Close();widget::Destroy();
+            updater::Close();settingsui::Close();widget::Destroy();
             cleanupThread=CreateThread(nullptr,0,FinishWorkers,nullptr,0,nullptr);
         }
         return 0;
@@ -713,6 +725,18 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case settingsui::LanguageChanged:g_config.language=settings::Load().language;RequestWeather(true);RedrawAll();UpdateWidget();UpdateEnvironmentTray();UpdatePlaceholder();SetEvent(g_environmentEvt);return 0;
         case settingsui::DateChanged:g_config.showDate=wp!=0;UpdateWidget();return 0;
         case settingsui::ColorsChanged:ApplyColors((COLORREF)wp);return 0;
+        case updater::Open:
+            if(availableRelease.ok&&releases::Newer(availableRelease.tag)&&(!availableRelease.preview||g_config.includePreviews)){
+                updater::Show(h,availableRelease,false,!ReadLightAppsTheme());return 0;
+            }
+            [[fallthrough]];
+        case updater::CheckNow:
+            updater::Show(h,{},updateWorker!=nullptr,!ReadLightAppsTheme());
+            if(updateWorker){
+                ++updateGeneration;manualRequest=g_config.includePreviews?2:1;
+                SetEvent(updateEvent);
+            }
+            return 0;
         case WM_RELEASE_RESULT:{auto* check=(ReleaseCheck*)lp;ReleaseResult(*check);delete check;return 0;}
         case settingsui::CheckHeadsets:
             if(headsetEnabled.load()){
@@ -759,8 +783,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_TRAY:
             if(LOWORD(lp)==NIN_BALLOONUSERCLICK&&HIWORD(lp)==updateNotice.id&&g_config.autoUpdates&&releases::Newer(notifiedVersion)){
-                auto url=releases::Page(notifiedVersion);
-                ShellExecuteW(h,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return 0;
+                PostMessageW(h,updater::Open,0,0);return 0;
             }
             switch (LOWORD(lp)) {
                 case WM_CONTEXTMENU:
@@ -932,7 +955,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     if((cmdLine&&wcsstr(cmdLine,L"--settings"))||(g_config.showWeather&&g_config.city.empty()))PostMessageW(g_hwnd,WM_OPEN_SETTINGS,0,0);
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
-        if(settingsui::Translate(&m))continue;
+        if(updater::Translate(&m)||settingsui::Translate(&m))continue;
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }

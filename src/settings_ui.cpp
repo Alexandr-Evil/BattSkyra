@@ -1,4 +1,5 @@
 #include "layout_bounds.h"
+#include "updater.h"
 #include "settings_ui.h"
 #include "releases.h"
 #include "i18n.h"
@@ -116,7 +117,8 @@ void UpdateControls(){
     EnableWindow(GetDlgItem(window,PREVIEW_UPDATES),on);
     bool changed=on!=draft.autoUpdates||(on&&Checked(PREVIEW_UPDATES)!=draft.includePreviews);
     SetText(UPDATE_STATUS,changed?L"Нажмите «Применить», чтобы сохранить":on?updateText:L"Проверка отключена");
-    SetText(RELEASE_PAGE,on&&!changed&&!updateTag.empty()?L"Открыть версию":L"Выпуски GitHub");
+    SetText(RELEASE_PAGE,on&&!changed&&!updateTag.empty()?L"Открыть версию":L"Проверить сейчас");
+    EnableWindow(GetDlgItem(window,RELEASE_PAGE),!changed);
 }
 void WeatherControls(){
  if(!weatherApiEdit||!accuEdit)return;
@@ -187,7 +189,7 @@ void CreateControls(){
  weatherKeysNote=Label(L"При отключении сервиса его ключ остаётся на компьютере под защитой Windows DPAPI.",232,522,548,2,true,38,true);
  Label(L"Язык программы",232,140,240,3);std::wstring languageName=L"Как в системе";for(const auto&lang:i18n::Languages())if(draft.language==lang.code)languageName=lang.name;Button(LANGUAGE,languageName.c_str(),488,136,286,3);
  Label(L"Язык меняется сразу, без перезапуска.",232,176,540,3,true,28);
- Label(L"BattSkyra",232,226,360,3);Label((i18n::T(L"Версия")+L" 0.9.0 RC1").c_str(),232,260,540,3,true);
+ Label(L"BattSkyra",232,226,360,3);Label((i18n::T(L"Версия")+L" 0.9.1 RC2").c_str(),232,260,540,3,true);
  Label(L"Автор программы: Александр Гудовшиков (AlexandrEvil)",232,308,540,3);
  Label(L"Исходный код BattSkyra включён в архив исходников.",232,344,540,3,true,28);
  Add(WC_LINK,L"<a>Проект-основа Wedgu · исходный код ↗</a>",WS_TABSTOP,GITHUB_LINK,232,378,540,28,3);
@@ -197,7 +199,7 @@ void CreateControls(){
  auto statusLabel=Add(L"STATIC",L"",SS_ENDELLIPSIS,UPDATE_STATUS,232,573,375,24,3);
  SendMessageW(statusLabel,WM_SETFONT,(WPARAM)smallFont,TRUE);
  SetWindowLongPtrW(statusLabel,GWLP_USERDATA,1);
- Button(RELEASE_PAGE,L"Выпуски GitHub",614,570,162,3);UpdateControls();
+ Button(RELEASE_PAGE,L"Проверить сейчас",614,570,162,3);UpdateControls();
  Toggle(HSC_ON,L"Дополнительный опрос гарнитур",draft.headsetControl,126,4);
  Label(L"HeadsetControl 4.4.0 · USB / 2,4 ГГц",232,160,538,4,true);
  Label(L"Состояние",232,232,272,4);
@@ -231,7 +233,7 @@ void StripPreview(Graphics& g,HDC dc){
     g.DrawImage(&image,RectF(P(X(424,374))+(P(374)-width)/2,P(24)+(P(48)-height)/2,width,height));
 }
 void Paint(HWND h){PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);HDC mem=CreateCompatibleDC(dc);HBITMAP bitmap=CreateCompatibleBitmap(dc,r.right,r.bottom);auto old=SelectObject(mem,bitmap);HBRUSH background=panelBrush?panelBrush:CreateSolidBrush(panel);FillRect(mem,&r,background);if(!panelBrush)DeleteObject(background);Graphics g(mem);g.SetSmoothingMode(SmoothingModeAntiAlias);SolidBrush side(C(sideColor));g.FillRectangle(&side,P(X(0,200)),0,P(200),r.bottom);Pen divider(C(lineColor));g.DrawLine(&divider,P(i18n::RTL()?622:200),0,P(i18n::RTL()?622:200),r.bottom);
- branding::DrawMark(g,RectF((float)P(X(22,34)),(float)P(31),(float)P(34),(float)P(25)));g.Flush();TextAt(mem,L"BattSkyra",66,24,120,38,titleFont,ink);TextAt(mem,L"Настройки",22,112,160,20,smallFont,muted);
+ branding::DrawMark(g,RectF((float)P(X(22,34)),(float)P(26),(float)P(34),(float)P(34)));g.Flush();TextAt(mem,L"BattSkyra",66,24,120,38,titleFont,ink);TextAt(mem,L"Настройки",22,112,160,20,smallFont,muted);
  const wchar_t*titles[]={L"Виджеты",L"Экран блокировки",L"Город и сервисы",L"О программе",L"Гарнитуры"};TextAt(mem,titles[page],216,28,page==0?202:582,34,titleFont,ink);if(page!=0)TextAt(mem,page==1?L"Размер и цвет виджета · исходный фон сохранится.":page==2?L"Местоположение и источники данных.":L"",216,69,582,22,smallFont,muted);
  if(page==0){
     StripPreview(g,mem);
@@ -249,7 +251,7 @@ void Paint(HWND h){PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(
  if(page==2){Card(g,216,106,582,100);Round(g,RectF((float)P(X(232,420)),(float)P(156),(float)P(420),(float)P(40)),(float)P(7),C(fieldColor));Card(g,216,230,582,376);}
  if(page==4){Card(g,216,106,582,96);Card(g,216,214,582,136);Card(g,216,362,582,226);}
  if(page==3){Card(g,216,106,582,364);Card(g,216,480,582,130);}
- TextAt(mem,L"BattSkyra 0.9.0 RC1",20,616,174,24,smallFont,muted);
+ TextAt(mem,L"BattSkyra 0.9.1 RC2",20,616,174,24,smallFont,muted);
  std::wstring line=sampling?L"Пипетка: нажмите на цвет · Esc — отмена":currentStatus.empty()?L"Подключаем устройства…":currentStatus;if(page==0&&!sampling&&line!=L"Настройки сохранены"){line=L"";}if(page==4)line=L"HeadsetControl · Sapd · GPL-3.0";if(page==3)line=L"GPL-3.0 · unioneon";if(page==2){auto start=line.find(L"Погода:");if(start!=std::wstring::npos)line=line.substr(start);}else if(page==1){auto start=line.find(L"Локскрин:");if(start!=std::wstring::npos)line=line.substr(start);}auto cut=line.find(L'\n');if(cut!=std::wstring::npos)line.resize(cut);TextAt(mem,line,216,616,350,34,smallFont,muted);
  BitBlt(dc,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);SelectObject(mem,old);DeleteObject(bitmap);DeleteDC(mem);EndPaint(h,&ps);}
 void DrawButton(DRAWITEMSTRUCT*d){HDC dc=d->hDC;RECT r=d->rcItem;int id=d->CtlID;COLORREF base=(id>=NAV_GENERAL&&id<=NAV_HSC)?navColor:(id==CANCEL||id==SAVE)?panel:cardColor;HBRUSH brush=CreateSolidBrush(base);FillRect(dc,&r,brush);DeleteObject(brush);Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);bool down=d->itemState&ODS_SELECTED;bool focus=d->itemState&ODS_FOCUS;auto rect=RectF((float)r.left,(float)r.top,(float)(r.right-r.left),(float)(r.bottom-r.top));
@@ -367,8 +369,7 @@ if((n->code==NM_CLICK||n->code==NM_RETURN)&&(n->idFrom==WEATHERAPI_LINK||n->idFr
  }
  if(id==RELEASE_PAGE){
     bool current=Checked(AUTO_UPDATES)&&draft.autoUpdates&&Checked(PREVIEW_UPDATES)==draft.includePreviews;
-    auto link=releases::Page(current?updateTag:L"");
-    ShellExecuteW(h,L"open",link.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return 0;
+    PostMessageW(owner,current&&!updateTag.empty()?updater::Open:updater::CheckNow,0,0);return 0;
  }
  if(id==WARN_LEVEL){
     std::vector<popup::Row> rows;

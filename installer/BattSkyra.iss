@@ -1,10 +1,10 @@
 ﻿; Inno Setup script for BattSkyra (https://jrsoftware.org/isinfo.php).
 ; Per-user install by default: no administrator rights needed, installs to %LOCALAPPDATA%\Programs.
 ; Setup also offers "Install for all users" (Program Files, needs administrator rights).
-; Build with installer\build-installer.ps1 (or: ISCC /DAppVersion=0.9.0 installer\BattSkyra.iss).
+; Build with installer\build-installer.ps1 (or: ISCC /DAppVersion=0.9.1 installer\BattSkyra.iss).
 
 #ifndef AppVersion
-  #define AppVersion "0.9.0"
+  #define AppVersion "0.9.1"
 #endif
 #define Root ".."
 
@@ -12,13 +12,17 @@
 AppId={{A7B9C9A1-18E3-4E31-91A8-5A1B5F8C0D22}
 AppName=BattSkyra
 AppVersion={#AppVersion}
-AppVerName=BattSkyra {#AppVersion} RC1
+AppVerName=BattSkyra {#AppVersion} RC2 (Setup 4)
 AppPublisher=BattSkyra project
 DefaultDirName={autopf}\BattSkyra
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequiredOverridesAllowed=dialog commandline
+UsePreviousPrivileges=yes
+UsePreviousAppDir=yes
+UsePreviousSetupType=yes
+UsePreviousTasks=yes
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 MinVersion=10.0
@@ -30,6 +34,8 @@ UninstallDisplayName=BattSkyra
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+WizardImageFile={#Root}\res\wizard.bmp
+WizardSmallImageFile={#Root}\res\wizard-small.bmp
 CloseApplications=no
 ; Do not inherit unchecked shutdown commands from old uninstall logs.
 UninstallLogMode=overwrite
@@ -40,6 +46,32 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
+russian.MissingApp=Не найдена предыдущая установка в выбранном режиме. Запустите мастер отдельно и выберите исходную папку.
+english.MissingApp=Previous installation not found in this mode. Run Setup separately and select the original folder.
+russian.WrongScope=В этой папке есть BattSkyra.exe, но установка не зарегистрирована в выбранном режиме. Для Program Files выберите установку для всех пользователей. Не устанавливайте поверх ZIP-копии.
+english.WrongScope=Existing BattSkyra.exe is not registered in this mode. Use all-users mode for Program Files. Do not overwrite a portable copy.
+russian.WrongDir=Папка не совпадает с зарегистрированной установкой. Выберите исходную папку BattSkyra.
+english.WrongDir=Folder does not match the registered installation. Select the original BattSkyra folder.
+russian.BadReceipt=Не удалось подтвердить контрольную сумму установленной BattSkyra. Замена заблокирована. Проверьте файл и источник установки.
+english.BadReceipt=Installed BattSkyra checksum could not be confirmed. Replacement blocked. Check the file and installation source.
+russian.ReadError=Не удалось прочитать BattSkyra.exe. Проверьте права доступа и повторите попытку.
+english.ReadError=Cannot read BattSkyra.exe. Check access permissions and retry.
+russian.OtherCopy=Запущена другая копия BattSkyra (например, из ZIP) или не удалось определить её путь. Закройте её через значок у часов → Выйти и нажмите «Повторить».
+english.OtherCopy=Another copy may be running or its path could not be confirmed. Exit BattSkyra from the system tray and click Retry.
+russian.CloseTray=Закройте BattSkyra через значок у часов → Выйти, затем нажмите «Повторить».
+english.CloseTray=Exit BattSkyra from the system tray, then click Retry.
+russian.LockedFile=Не удалось получить доступ на запись к BattSkyra.exe. Проверьте права на папку и закройте программу во всех сеансах Windows. Нажмите «Повторить».
+english.LockedFile=Cannot open BattSkyra.exe for exclusive writing. Check folder permissions and close BattSkyra in all Windows sessions, then retry.
+russian.StartApp=Запустить BattSkyra
+english.StartApp=Start BattSkyra now
+russian.RestartApp=Перезапустить BattSkyra
+english.RestartApp=Restart BattSkyra
+russian.AutoRun=Запускать BattSkyra при входе в Windows
+english.AutoRun=Start BattSkyra when I sign in to Windows
+russian.NoWrite=Нет доступа на запись. Выберите доступную папку или режим установки для всех пользователей:
+english.NoWrite=Cannot write here. Choose a writable folder or install for all users:
+russian.SaveReceipt=Не удалось сохранить контрольную сумму установки BattSkyra.
+english.SaveReceipt=Unable to save BattSkyra installation receipt.
 english.FullType=Full installation
 russian.FullType=Полная установка
 english.BasicType=BattSkyra only
@@ -59,7 +91,7 @@ Name: "main"; Description: "BattSkyra"; Types: full basic custom; Flags: fixed
 Name: "headsets"; Description: "{cm:Headsets}"; Types: full
 
 [Tasks]
-Name: "autostart"; Description: "Start BattSkyra when I sign in to Windows"; Flags: unchecked
+Name: "autostart"; Description: "{cm:AutoRun}"; Flags: unchecked; Check: not IsAppUpdate
 
 [InstallDelete]
 Type: files; Name: "{app}\HeadsetControl\headsetcontrol.exe"; Components: not headsets; Check: OwnComponent('headsetcontrol.exe', '{#GetSHA1OfFile(Root + "\third_party\headsetcontrol\headsetcontrol.exe")}')
@@ -83,7 +115,8 @@ Source: "{#Root}\installer\README.txt"; DestDir: "{app}"; DestName: "README.txt"
 Name: "{autoprograms}\BattSkyra"; Filename: "{app}\BattSkyra.exe"
 
 [Run]
-Filename: "{app}\BattSkyra.exe"; Description: "Start BattSkyra now"; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\BattSkyra.exe"; Description: "{cm:StartApp}"; Flags: nowait postinstall skipifsilent unchecked; Check: not IsAppUpdate
+Filename: "{app}\BattSkyra.exe"; Description: "{cm:RestartApp}"; Flags: nowait postinstall skipifsilent runasoriginaluser; Check: IsAppUpdate
 
 [Code]
 const
@@ -102,6 +135,29 @@ type
   TProcessInfo = record
     ProcessHandle, ThreadHandle, ProcessId, ThreadId: Cardinal;
   end;
+
+var
+  ModeFixed, Updating: Boolean;
+
+function RequestedUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:BattSkyraUpdate|0}') = '1';
+end;
+
+function IsAppUpdate(): Boolean;
+var
+  Previous: String;
+begin
+  if ModeFixed then begin
+    Result := Updating;
+    exit;
+  end;
+  Result := RequestedUpdate();
+  if not Result then
+    if RegQueryStringValue(HKA, InstallKey, 'InstallLocation', Previous) then
+      Result := (Previous <> '') and (CompareText(AddBackslash(Previous), AddBackslash(WizardDirValue())) = 0);
+
+end;
 
 function ShellWindow: Cardinal; external 'GetShellWindow@user32.dll stdcall';
 function WindowPid(Wnd: Cardinal; var Pid: Cardinal): Cardinal; external 'GetWindowThreadProcessId@user32.dll stdcall';
@@ -192,36 +248,76 @@ begin
   if FileExists(Path) then Result := CompareText(GetSHA1OfFile(Path), Digest) = 0;
 end;
 
-function PrepareApp(Removing: Boolean): Boolean;
+function TrayRunning(): Boolean;
+begin
+  Result := CheckForMutexes('Local\BattSkyTray') or (FindWindowByClassName('BattSkyWnd') <> 0);
+end;
+
+function ProcessPath(Handle, Flags: Cardinal; Buffer: String; var Size: Cardinal): Boolean;
+  external 'QueryFullProcessImageNameW@kernel32.dll stdcall';
+
+function SameTrayPath(Exe: String): Boolean;
+var
+  Pid, Proc, Size: Cardinal;
+  Path: String;
+begin
+  Result := False;
+  if WindowPid(FindWindowByClassName('BattSkyWnd'), Pid) = 0 then exit;
+  Proc := OpenProc($1000, False, Pid);
+  if Proc = 0 then exit;
+  try
+    Size := 32768;
+    SetLength(Path, Size);
+    if ProcessPath(Proc, 0, Path, Size) then begin
+      SetLength(Path, Size);
+      Result := CompareText(Path, Exe) = 0;
+    end;
+  finally
+    CloseObject(Proc);
+  end;
+end;
+
+#include "upgrade-check.iss"
+
+function PrepareRemoval(): Boolean;
 var
   Exe, Dir, Digest: String;
 begin
   Result := False;
   Exe := ExpandConstant('{app}\BattSkyra.exe');
-  if not FileExists(Exe) then begin
-    Result := not Removing;
-    exit;
-  end;
+  if not FileExists(Exe) then exit;
   { Never launch a portable copy from an arbitrary user-selected directory. }
   if not RegQueryStringValue(HKA, InstallKey, 'InstallLocation', Dir) then exit;
   if CompareText(AddBackslash(Dir), AddBackslash(ExtractFileDir(Exe))) <> 0 then exit;
   if RegQueryStringValue(HKA, InstallKey, 'BattSkyraSHA256', Digest) then begin
     if CompareText(GetSHA256OfFile(Exe), Digest) <> 0 then exit;
-  end else if Removing then exit; { allow upgrade from pre-receipt versions only }
+  end else exit;
   if not RunChecked(Exe, '--quit') then exit;
   if not Stopped(Exe) then exit;
-  if Removing then begin
-    if not RunChecked(Exe, '--restore-lockscreen') then exit;
-    if not Stopped(Exe) then exit;
-  end;
+  if not RunChecked(Exe, '--restore-lockscreen') then exit;
+  if not Stopped(Exe) then exit;
   Result := True;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Exe, Reason: String;
+  Retryable: Boolean;
 begin
-  Result := '';
-  if not PrepareApp(False) then
-    Result := 'Cannot safely replace BattSkyra. Close the app and check the installation directory.';
+  Exe := ExpandConstant('{app}\BattSkyra.exe');
+  Log(Format('BattSkyra RC2 Setup 4: admin mode %d; file %s', [Ord(IsAdminInstallMode()), Exe]));
+  repeat
+    Reason := CheckUpgrade(Exe, Retryable);
+    Result := '';
+    if Reason = '' then begin
+      Updating := IsAppUpdate();
+      ModeFixed := True;
+      exit;
+    end;
+    Log('BattSkyra: ' + Reason);
+    Result := CustomMessage(Reason) + #13#10 + Exe + ' [' + Reason + ']';
+    if WizardSilent() or not Retryable then exit;
+  until MsgBox(Result, mbError, MB_RETRYCANCEL) <> IDRETRY;
 end;
 
 function InstalledRunValue(): String;
@@ -278,14 +374,7 @@ begin
   { Not in silent installs: there the wizard would wait on a hidden page forever. }
   if (CurPageID = wpSelectDir) and not WizardSilent() and not CanWriteTo(WizardDirValue()) then
   begin
-    if IsAdminInstallMode() then
-      MsgBox('Setup cannot create or write to this folder:' + #13#10 + WizardDirValue() + #13#10#13#10 +
-        'Please choose a different folder.', mbError, MB_OK)
-    else
-      MsgBox('Your account cannot create or write to this folder without administrator rights:' + #13#10 +
-        WizardDirValue() + #13#10#13#10 +
-        'Choose a folder you own (the default one always works), or close Setup, run it again and ' +
-        'pick "Install for all users".', mbError, MB_OK);
+    MsgBox(CustomMessage('NoWrite') + #13#10 + WizardDirValue(), mbError, MB_OK);
     Result := False;
   end;
 end;
@@ -295,8 +384,10 @@ begin
   if CurStep = ssPostInstall then
   begin
     if not RegWriteStringValue(HKA, InstallKey, 'BattSkyraSHA256', GetSHA256OfFile(ExpandConstant('{app}\BattSkyra.exe'))) then
-      RaiseException('Unable to save BattSkyra installation receipt.');
+      RaiseException(CustomMessage('SaveReceipt'));
     { Same value the app's own "Start with Windows" menu item writes, so the two stay in sync. }
+    { Leave the user's actual Run entry alone on update. }
+    if IsAppUpdate() then exit;
     if WizardIsTaskSelected('autostart') then
       RegWriteStringValue(HKCU, RunKey, 'BattSky', InstalledRunValue())
     else
@@ -307,7 +398,7 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then begin
-    if not PrepareApp(True) then begin
+    if not PrepareRemoval() then begin
       SuppressibleMsgBox('Unable to close BattSkyra or restore the lock screen safely. Uninstall cancelled.', mbError, MB_OK, IDOK);
       Abort;
     end;

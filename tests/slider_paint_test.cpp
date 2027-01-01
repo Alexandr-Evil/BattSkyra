@@ -45,6 +45,7 @@ int main(){
  puts("Headsets page, switch, status and scan button passed");
  assert(Checked(RAIN_ALERTS));click(RAIN_ALERTS);assert(!Checked(RAIN_ALERTS));
  Page(3);assert(Checked(AUTO_UPDATES)&&Checked(PREVIEW_UPDATES));
+ assert(Text(RELEASE_PAGE)==i18n::T(L"Проверить сейчас"));
  settingsui::ReleaseStatus(L"GitHub: v0.3.3",L"v0.3.3");assert(Text(UPDATE_STATUS)==L"GitHub: v0.3.3");
  click(AUTO_UPDATES);assert(!Checked(AUTO_UPDATES)&&!IsWindowEnabled(GetDlgItem(parent,PREVIEW_UPDATES)));
  click(AUTO_UPDATES);assert(IsWindowEnabled(GetDlgItem(parent,PREVIEW_UPDATES)));

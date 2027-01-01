@@ -29,7 +29,7 @@ Response Get(const wchar_t*,const std::wstring&);
 Response Get(const wchar_t* host,const std::wstring& path) {
     if(environment::Stopping())return {};
     const auto deadline=GetTickCount64()+14000;
-    Response r;Handle session{WinHttpOpen(L"BattSkyra/0.9.0-RC1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)};
+    Response r;Handle session{WinHttpOpen(L"BattSkyra/0.9.1-RC2",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)};
     if(!session.p||!WinHttpSetTimeouts(session.p,2500,3000,4000,4000))return r;
     DWORD attempts=1;WinHttpSetOption(session.p,WINHTTP_OPTION_CONNECT_RETRIES,&attempts,sizeof(attempts));
     Handle connection{WinHttpConnect(session.p,host,INTERNET_DEFAULT_HTTPS_PORT,0)};if(!connection.p)return r;
@@ -65,7 +65,24 @@ Result Select(const std::string& body,bool previews){
         best.ok=true;
         if(preview&&!previews)continue;
         if(best.tag.empty()||v>highest||(v==highest&&best.preview&&!preview)){
-            highest=v;best.tag=tag;best.preview=preview;
+            highest=v;best={};best.ok=true;best.tag=tag;best.preview=preview;
+            if(item.contains("body")&&item.at("body").is_string())
+                best.notes=Wide(item.at("body").get<std::string>()).substr(0,12000);
+            if(!item.contains("assets")||!item.at("assets").is_array())continue;
+            for(const auto& a:item.at("assets")){
+                if(!a.is_object()||!a.contains("state")||a.at("state")!="uploaded"||
+                   !a.contains("name")||!a.at("name").is_string()||
+                   !a.contains("size")||!a.at("size").is_number_unsigned()||
+                   !a.contains("digest")||!a.at("digest").is_string())continue;
+                auto name=Wide(a.at("name").get<std::string>());
+                bool zip=name==AssetName(tag,true);
+                if(!zip&&name!=AssetName(tag,false))continue;
+                auto digest=a.at("digest").get<std::string>();
+                auto size=a.at("size").get<uint64_t>();
+                if(!size||size>128u*1024*1024||digest.rfind("sha256:",0)!=0)continue;
+                Asset file{name,digest.substr(7),(uint32_t)size};
+                if(file.valid())(zip?best.zip:best.setup)=file;
+            }
         }
     }
     return best;

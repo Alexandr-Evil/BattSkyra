@@ -17,6 +17,7 @@ PixelImage RenderStrip(const std::vector<WidgetItem>&,int,bool,COLORREF){return 
 bool Reposition() { return false; }
 }
 namespace lockscreen {int RestoreForUninstall(){return 0;} void Start(HWND,UINT){} void Update(const AppSettings&s,const std::vector<WidgetItem>& items){lockRendered=items;lockColor=appearance::LockscreenColor(s.taskbarColor);} void Stop(){}}
+namespace updater {void Close(){} bool Translate(MSG*){return false;}void Complete(const releases::Result&){}void Show(HWND,const releases::Result&,bool,bool,bool){}bool Skipped(const std::wstring&){return false;}}
 namespace hsc {Report Poll(const Claims&,HANDLE,HANDLE){return {};}}
 namespace settingsui {void HeadsetStatus(const hsc::Report&){} void ReleaseStatus(const std::wstring&,const std::wstring&){} void SetSystemTheme(bool){} void Show(HINSTANCE,HWND,UINT,const std::vector<WidgetItem>&,const std::wstring&){} void Update(const std::vector<WidgetItem>&,const std::wstring&){} void Close(){} bool Translate(MSG*){return false;}}
 namespace popup {void Show(HINSTANCE,HWND,const std::wstring&,const std::vector<Row>& rows){menuRows=rows;}}

@@ -17,7 +17,7 @@ build/%.o: src/%.cpp $(wildcard src/*.h src/drivers/*.h)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) -municode -c $< -o $@
 
-build/app_res.o: res/app.rc res/app.manifest res/app.ico $(wildcard res/locales/*.json)
+build/app_res.o: res/app.rc res/app.manifest res/app.ico res/mark.png $(wildcard res/locales/*.json)
 	@mkdir -p build
 	$(WINDRES) -i $< -o $@
 
@@ -70,6 +70,10 @@ check: quick-test
 	$(MAKE) test
 	$(MAKE) -j4 -f tests/upstream-drivers.mk upstream-driver-tests
 quick-test: BattSkyra.exe
+	$(CXX) $(CXXFLAGS) tests/update_test.cpp build/update_download.o build/app_settings.o build/environment.o build/i18n.o build/app_res.o -o build/update_test.exe $(LIBS)
+	./build/update_test.exe
+	$(CXX) $(CXXFLAGS) -DUNICODE tests/update_window_test.cpp build/update_download.o build/app_settings.o build/environment.o build/i18n.o build/app_res.o -o build/update_window_test.exe $(LIBS)
+	./build/update_window_test.exe
 	$(CXX) $(CXXFLAGS) tests/refresh_test.cpp build/i18n.o build/app_res.o -o build/refresh_test.exe $(LIBS)
 	./build/refresh_test.exe
 	$(CXX) $(CXXFLAGS) tests/lockscreen_restore_test.cpp -o build/lockscreen_restore_test.exe $(LIBS)

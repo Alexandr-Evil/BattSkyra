@@ -1,11 +1,12 @@
 #include <winver.h>
 
 1 ICON "res/app.ico"
+2001 RCDATA "res/mark.png"
 1 24 "res/app.manifest"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 0,9,0,0
-PRODUCTVERSION 0,9,0,0
+FILEVERSION 0,9,1,0
+PRODUCTVERSION 0,9,1,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -15,8 +16,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "BattSkyra - Device Battery & Weather Monitor"
       VALUE "ProductName", "BattSkyra"
-      VALUE "FileVersion", "0.9.0"
-      VALUE "ProductVersion", "0.9.0"
+      VALUE "FileVersion", "0.9.1"
+      VALUE "ProductVersion", "0.9.1"
       VALUE "OriginalFilename", "BattSkyra.exe"
     END
   END
