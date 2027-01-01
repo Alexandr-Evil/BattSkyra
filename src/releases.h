@@ -2,7 +2,7 @@
 #include <array>
 #include <string>
 namespace releases {
-inline constexpr wchar_t version[]=L"0.3.2";
+inline constexpr wchar_t version[]=L"0.9.0";
 inline constexpr wchar_t repository[]=L"Alexandr-Evil/BattSkyra";
 using Version=std::array<int,3>;
 inline bool Parse(const std::wstring& str,Version& out){

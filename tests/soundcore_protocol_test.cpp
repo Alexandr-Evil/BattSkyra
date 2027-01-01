@@ -101,7 +101,8 @@ int main() {
 
     // Corrupted checksum is rejected.
     Bytes bad = q30Level;
-    bad.back() ^= 0x01;
+    assert(!bad.empty());
+    bad.at(bad.size()-1) ^= 0x01;
     assert(!Soundcore::FindInboundPacket(bad.data(), bad.size(), Soundcore::kCmdBatteryLevel, pkt));
 
     // Noise before a valid packet is skipped.

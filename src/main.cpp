@@ -23,6 +23,7 @@
 #include "lockscreen.h"
 #include <gdiplus.h>
 #include <atomic>
+#include <memory>
 #include "typography.h"
 #include "appearance.h"
 #include "app_date.h"
@@ -36,14 +37,12 @@ constexpr UINT WM_ENV=WM_APP+4, WM_SETTINGS=WM_APP+5, WM_LOCK=WM_APP+6, WM_OPEN_
 constexpr UINT_PTR TIMER_DEBOUNCE = 1;
 constexpr UINT_PTR TIMER_WIDGET = 2;
 constexpr DWORD POLL_INTERVAL_MS = 60 * 1000;
-constexpr int LOW_BATTERY = 15;
+
 constexpr UINT PLACEHOLDER_ID = 1;
 
 enum MenuId : UINT { ID_REFRESH = 100, ID_EXIT, ID_MODE_WIDGET, ID_MODE_TRAY, ID_SETTINGS, ID_DEVICES, ID_BACK, ID_DEVICE_FIRST = 1000 };
 
 const wchar_t* kAppName = L"BattSkyra";
-const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-const wchar_t* kRunValue = L"BattSky";
 
 const wchar_t* kSettingsKey = L"Software\\BattSky";
 
@@ -53,6 +52,14 @@ HANDLE g_refreshEvt, g_stopEvt, g_worker;
 UINT g_taskbarCreatedMsg;
 bool g_lightTaskbar;
 AppSettings g_config;
+int LowColorThreshold(){return g_config.warningPercent>0?g_config.warningPercent:15;}
+struct WeatherRequest {AppSettings settings;unsigned generation;};
+std::shared_ptr<const WeatherRequest> weatherRequest;
+unsigned weatherGeneration=0;
+std::atomic<bool> forceWeather{false};
+bool SameWeather(const environment::Snapshot& data){
+    return data.source==g_config.ActiveSource()&&data.location==environment::LocationKey(g_config);
+}
 environment::Snapshot g_environment;
 std::vector<WidgetItem> g_displayItems;
 std::wstring g_lockStatus;
@@ -234,10 +241,10 @@ std::wstring IconSignature(int shown,bool charging,bool dim){return std::to_wstr
 HICON IconFor(int pct, bool charging, bool dim) {
     Rgb fg = Foreground();
     Rgb bar = charging        ? Rgb{ 0, 170, 255 }
-            : pct <= LOW_BATTERY ? Rgb{ 232, 32, 48 }
+            : pct <= LowColorThreshold() ? Rgb{ 232, 32, 48 }
             : pct <= 30       ? Rgb{ 255, 150, 0 }
                               : Rgb{ 30, 190, 90 };
-    Rgb text = (!charging && pct >= 0 && pct <= LOW_BATTERY) ? Rgb{ 240, 50, 60 } : fg;
+    Rgb text = (!charging && pct >= 0 && pct <= LowColorThreshold()) ? Rgb{ 240, 50, 60 } : fg;
     if(g_config.taskbarColor!=CLR_INVALID){text=fg;bar=fg;}
     std::wstring t = pct < 0 ? L"?" : std::to_wstring(pct);
     return RenderIcon(t, pct, text, bar, dim);
@@ -343,6 +350,10 @@ int KindOrder(DeviceKind k) {  // headset first, then mouse, ... (matches the le
 }
 
 void UpdateWidget() {
+    if(g_config.showWeather&&!SameWeather(g_environment)){
+        g_environment={};g_environment.source=g_config.ActiveSource();g_environment.location=environment::LocationKey(g_config);
+        g_environment.weather.detail=g_config.city.empty()?L"Выберите город":L"Обновляем погоду…";
+    }
     const auto today=appdate::Current();
     std::vector<const TrayEntry*> list;
     for (auto& [k, e] : g_entries)
@@ -360,7 +371,7 @@ void UpdateWidget() {
         it.text = i18n::T(e->st.levelText);
         it.charging = e->st.charging;
         it.dim = e->st.asleep || (it.percent < 0 && it.text.empty());
-        it.low = !it.charging && it.percent >= 0 && it.percent <= LOW_BATTERY;
+        it.low = !it.charging && it.percent >= 0 && it.percent <= LowColorThreshold();
         it.bluetooth = e->st.via == L"Bluetooth";
         it.title=e->st.name;it.subtitle=StatusText(*e);
         items.push_back(it);
@@ -369,10 +380,13 @@ void UpdateWidget() {
     }
     if (tip.empty()) tip = L"BattSkyra: "+i18n::T(L"No devices with battery info found");
     if(g_config.showWeather){const auto&r=g_environment.weather;WidgetItem item;item.type=WidgetType::Weather;item.condition=r.valid?r.icon:-1;item.text=r.valid?std::to_wstring(r.value)+L"°C":L"—";item.dim=!r.valid||r.stale;
-        item.title=g_config.city;
+        item.title=g_config.city.empty()?i18n::T(L"Погода"):g_config.city;
         item.subtitle=i18n::Detail(r.summary.empty()?r.detail:r.summary);
         item.source=r.provider;item.observed=r.observed;item.metrics=r.metrics;if(!r.stale)item.forecast=r.forecast;
-        if(r.stale)item.observed+=i18n::T(L" · сохранённое значение");
+        if(r.stale&&r.observedEpoch){
+            auto minutes=std::max<int64_t>(0,(std::time(nullptr)-r.observedEpoch)/60);
+            item.observed=std::to_wstring(minutes)+i18n::T(L" мин назад");
+        }
         items.push_back(item);tip+=L"\n"+i18n::Detail(r.detail)+(r.observed.empty()?L"":L"\n"+r.observed)+(r.stale?i18n::T(L" · сохранённое значение"):L"");}
     g_lastDate=today;
     g_displayItems=items;
@@ -414,13 +428,13 @@ std::wstring notifiedVersion,lastRainLocation;
 int64_t lastRain=0;
 bool RainDue(const environment::Snapshot& data,int64_t now){
     const auto& w=data.weather;
-    return g_config.showWeather&&g_config.precipitationAlerts&&g_config.ActiveSource()==AppSettings::OpenMeteo&&
+    return SameWeather(data)&&!data.location.empty()&&g_config.showWeather&&g_config.precipitationAlerts&&g_config.ActiveSource()==AppSettings::OpenMeteo&&
         w.valid&&!w.stale&&w.precipEpoch>now&&w.precipEpoch<=now+3600&&
         (lastRainLocation!=data.location||w.precipEpoch>lastRain+3600);
 }
 void CheckNotices(const environment::Snapshot& data){
     const auto& w=data.weather;
-    if(RainDue(data,std::time(nullptr))&&rainNotice.Show(g_config.city+L" · Open-Meteo",w.precipLabel+L" около "+w.precipTime+L" по местному времени")){
+    if(RainDue(data,std::time(nullptr))&&rainNotice.Show(g_config.city+L" · Open-Meteo",w.precipLabel+i18n::T(L" около ")+w.precipTime+i18n::T(L" по местному времени"))){
         lastRainLocation=data.location;lastRain=w.precipEpoch;
     }
 }
@@ -434,11 +448,11 @@ void ReleaseResult(const ReleaseCheck& check){
         settingsui::ReleaseStatus(check.previews?L"Пока нет выпусков":L"Стабильных выпусков пока нет",L"");return;
     }
     if(!releases::Newer(result.tag)){
-        settingsui::ReleaseStatus(L"Новых версий нет · GitHub: "+result.tag,L"");return;
+        settingsui::ReleaseStatus(i18n::T(L"Новых версий нет · GitHub: ")+result.tag,L"");return;
     }
-    auto caption=L"Доступна "+result.tag+(result.preview?L" · Pre-release":L"");
+    auto caption=i18n::T(L"Доступна ")+result.tag+(result.preview?L" · Pre-release":L"");
     settingsui::ReleaseStatus(caption,result.tag);
-    if(result.tag!=notifiedVersion&&updateNotice.Show(L"BattSkyra · обновление",caption+L" — открыть на GitHub"))
+    if(result.tag!=notifiedVersion&&updateNotice.Show(i18n::T(L"BattSkyra · обновление"),caption+i18n::T(L" — открыть на GitHub")))
         notifiedVersion=result.tag;
 }
 void WarnLow(const std::map<std::wstring,bool>& seen){
@@ -460,7 +474,11 @@ void WarnLow(const std::map<std::wstring,bool>& seen){
     for(auto* e:pending)e->lowWarned=true;
     if(!SetTimer(g_hwnd,warningTimer,45000,nullptr))ClearWarning();
 }
-void OnResults(std::vector<DeviceStatus>& results) {
+constexpr UINT WM_HEADSETS=WM_APP+12;
+HANDLE headsetCancel=nullptr;
+std::atomic<unsigned> headsetGeneration{1};
+std::atomic<bool> headsetEnabled{false};
+void OnResults(std::vector<DeviceStatus>& results,bool headsetOnly=false) {
     std::map<std::wstring, bool> seen;
     for (auto& s : results) {
         auto& e = g_entries[s.key];
@@ -473,6 +491,7 @@ void OnResults(std::vector<DeviceStatus>& results) {
     }
     for (auto it = g_entries.begin(); it != g_entries.end();) {
         auto& e = it->second;
+        if((it->first.rfind(L"hsc:",0)==0)!=headsetOnly){++it;continue;}
         // A missed battery query does not establish sleep: receivers can time out
         // even while the mouse is in use. Retain the last value without inventing
         // an asleep state; only a driver can explicitly report that state.
@@ -548,15 +567,27 @@ void ShowDeviceMenu(){
  rows.push_back({ID_MODE_TRAY,L"Отдельные значки в трее",L"",true,!g_wantWidget});
  popup::Show(g_inst,g_hwnd,L"Устройства и отображение",rows);
 }
-void ShowMenu(){settingsui::SetSystemTheme(ReadLightAppsTheme());popup::Show(g_inst,g_hwnd,L"BattSkyra · "+g_config.city,{{ID_REFRESH,L"Обновить данные"},{ID_DEVICES,L"Устройства и отображение  ›",L"",true},{ID_SETTINGS,L"Настройки"},{ID_EXIT,L"Выйти"}});}
+void ShowMenu(){settingsui::SetSystemTheme(ReadLightAppsTheme());popup::Show(g_inst,g_hwnd,g_config.city.empty()?L"BattSkyra":L"BattSkyra · "+g_config.city,{{ID_REFRESH,L"Обновить данные"},{ID_DEVICES,L"Устройства и отображение  ›",L"",true},{ID_SETTINGS,L"Настройки"},{ID_EXIT,L"Выйти"}});}
+void RequestWeather(bool invalidate){
+    if(invalidate){
+        ++weatherGeneration;
+        rainNotice.Clear();lastRainLocation.clear();lastRain=0;
+        g_environment={};g_environment.source=g_config.ActiveSource();g_environment.location=environment::LocationKey(g_config);
+        g_environment.weather.detail=g_config.city.empty()?L"Выберите город":L"Обновляем погоду…";
+    }
+    auto config=std::make_shared<const WeatherRequest>(WeatherRequest{g_config,weatherGeneration});
+    std::atomic_store(&weatherRequest,config);
+    forceWeather=true;
+    if(g_environmentEvt)SetEvent(g_environmentEvt);
+}
 void MenuCommand(UINT id){
  switch(id){
- case ID_REFRESH:SetEvent(g_refreshEvt);SetEvent(g_environmentEvt);return;
+ case ID_REFRESH:SetEvent(g_refreshEvt);RequestWeather(false);return;
  case ID_DEVICES:ShowDeviceMenu();return;case ID_BACK:ShowMenu();return;
  case ID_MODE_WIDGET:SetMode(true);ShowDeviceMenu();return;
  case ID_MODE_TRAY:SetMode(false);ShowDeviceMenu();return;
  case ID_SETTINGS:settingsui::Show(g_inst,g_hwnd,WM_SETTINGS,g_displayItems,ProviderStatus());return;
- case ID_EXIT:DestroyWindow(g_hwnd);return;
+ case ID_EXIT:PostMessageW(g_hwnd,WM_CLOSE,0,0);return;
  }
  if(id>=ID_DEVICE_FIRST&&id<ID_DEVICE_FIRST+g_menuDeviceKeys.size()){
   auto key=g_menuDeviceKeys[id-ID_DEVICE_FIRST];if(!g_hidden.erase(key))g_hidden.insert(key);SaveHidden();
@@ -569,9 +600,13 @@ DWORD WINAPI EnvironmentWorker(LPVOID){
     environment::Client client;
     HANDLE events[]={g_stopEvt,g_environmentEvt};
     for(;;){
-        auto* result=new environment::Snapshot(client.Poll(settings::Load()));
-        if(!PostMessageW(g_hwnd,WM_ENV,0,(LPARAM)result))delete result;
-        if(WaitForMultipleObjects(2,events,FALSE,30000)==WAIT_OBJECT_0)return 0;
+        bool force=forceWeather.exchange(false);
+        auto request=std::atomic_load(&weatherRequest);
+        if(!request||environment::Stopping())return 0;
+        auto* result=new environment::Snapshot(client.Poll(request->settings,force));
+        if(!PostMessageW(g_hwnd,WM_ENV,request->generation,(LPARAM)result))delete result;
+        DWORD wait=WaitForMultipleObjects(2,events,FALSE,30000);
+        if(wait==WAIT_OBJECT_0||wait==WAIT_FAILED)return 0;
     }
 }
 // Independent of weather polling, including when the weather widget is disabled.
@@ -603,16 +638,68 @@ DWORD WINAPI UpdateWorker(LPVOID){
 
 DWORD WINAPI Worker(LPVOID) {
     for (;;) {
-        auto* v = new std::vector<DeviceStatus>(PollAllDevices());
+        const auto started=GetTickCount64();
+        DeviceClaims claims;
+        auto* v = new std::vector<DeviceStatus>(PollAllDevices(&claims));
         if (!PostMessageW(g_hwnd, WM_RESULTS, 0, (LPARAM)v)) delete v;
+        // Never hold the main battery results waiting for the optional helper.
+        auto generation=headsetGeneration.load();
+        if(headsetEnabled.load()&&WaitForSingleObject(g_stopEvt,0)!=WAIT_OBJECT_0){
+            auto* report=new hsc::Report(hsc::Poll(claims,g_stopEvt,headsetCancel));
+            if(!PostMessageW(g_hwnd,WM_HEADSETS,generation,(LPARAM)report))delete report;
+        }
         HANDLE hs[2] = { g_stopEvt, g_refreshEvt };
-        if (WaitForMultipleObjects(2, hs, FALSE, g_pollInterval.load()) == WAIT_OBJECT_0) return 0;
+        auto elapsed=GetTickCount64()-started;
+        DWORD interval=g_pollInterval.load();
+        DWORD wait=WaitForMultipleObjects(2,hs,FALSE,elapsed<interval?interval-(DWORD)elapsed:1000);
+        if(wait==WAIT_OBJECT_0||wait==WAIT_FAILED)return 0;
     }
 }
 
 void RefreshSoon(UINT ms) { SetTimer(g_hwnd, TIMER_DEBOUNCE, ms, nullptr); }
 
+// Keep the message pump responsive while the workers drain. Do not tear down
+// any of their shared state merely because a timeout has elapsed.
+constexpr UINT_PTR TIMER_DRAIN=16;
+bool closing=false;
+HANDLE cleanupThread=nullptr;
+DWORD WINAPI FinishWorkers(LPVOID){
+    lockscreen::Stop();
+    if(g_worker)while(WaitForSingleObject(g_worker,250)==WAIT_TIMEOUT){}
+    ShutdownDevices();
+    return 0;
+}
+bool WorkersFinished(){
+    for(HANDLE thread:{g_worker,updateWorker,g_environmentWorker,cleanupThread})
+        if(thread&&WaitForSingleObject(thread,0)!=WAIT_OBJECT_0)return false;
+    return !environment::PendingNetworkJobs();
+}
 LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if(msg==WM_CLOSE || (msg==WM_ENDSESSION&&wp)){
+        if(!closing){
+            if(!SetTimer(h,TIMER_DRAIN,80,nullptr))return 0;
+            closing=true;
+            KillTimer(h,TIMER_WIDGET);KillTimer(h,TIMER_DEBOUNCE);
+            SetEvent(g_stopEvt);environment::RequestStop();
+            settingsui::Close();widget::Destroy();
+            cleanupThread=CreateThread(nullptr,0,FinishWorkers,nullptr,0,nullptr);
+        }
+        return 0;
+    }
+    if(closing&&msg!=WM_DESTROY){
+        if(msg==WM_TIMER&&wp==TIMER_DRAIN&&WorkersFinished()){
+            KillTimer(h,TIMER_DRAIN);
+            if(!cleanupThread)FinishWorkers(nullptr);
+            DestroyWindow(h);return 0;
+        }
+        if(msg==WM_RESULTS)delete reinterpret_cast<std::vector<DeviceStatus>*>(lp);
+        else if(msg==WM_HEADSETS)delete reinterpret_cast<hsc::Report*>(lp);
+        else if(msg==WM_ENV)delete reinterpret_cast<environment::Snapshot*>(lp);
+        else if(msg==WM_LOCK)delete reinterpret_cast<std::wstring*>(lp);
+        else if(msg==WM_RELEASE_RESULT)delete reinterpret_cast<ReleaseCheck*>(lp);
+        else return DefWindowProcW(h,msg,wp,lp);
+        return 0;
+    }
     if (msg == g_taskbarCreatedMsg && msg != 0) {  // Explorer restarted
         widget::Destroy();
         g_useWidget = false;
@@ -623,12 +710,46 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_OPEN_SETTINGS:settingsui::SetSystemTheme(ReadLightAppsTheme());settingsui::Show(g_inst,g_hwnd,WM_SETTINGS,g_displayItems,ProviderStatus());return 0;
         case WM_COMMAND:MenuCommand(LOWORD(wp));return 0;
-        case settingsui::LanguageChanged:g_config.language=settings::Load().language;RedrawAll();UpdateWidget();UpdateEnvironmentTray();UpdatePlaceholder();SetEvent(g_environmentEvt);return 0;
+        case settingsui::LanguageChanged:g_config.language=settings::Load().language;RequestWeather(true);RedrawAll();UpdateWidget();UpdateEnvironmentTray();UpdatePlaceholder();SetEvent(g_environmentEvt);return 0;
         case settingsui::DateChanged:g_config.showDate=wp!=0;UpdateWidget();return 0;
         case settingsui::ColorsChanged:ApplyColors((COLORREF)wp);return 0;
         case WM_RELEASE_RESULT:{auto* check=(ReleaseCheck*)lp;ReleaseResult(*check);delete check;return 0;}
-        case WM_SETTINGS:g_config=settings::Load();ConfigureUpdates();widget::SetCardTransparency(g_config.cardTransparency);i18n::Configure(g_config.language);g_pollInterval=g_config.batteryMinutes*60000u;ApplyColors(g_config.taskbarColor);SetEvent(g_refreshEvt);SetEvent(g_environmentEvt);return 0;
-        case WM_ENV:{auto* result=(environment::Snapshot*)lp;g_environment=*result;delete result;CheckNotices(g_environment);UpdateEnvironmentTray();UpdateWidget();UpdatePlaceholder();return 0;}
+        case settingsui::CheckHeadsets:
+            if(headsetEnabled.load()){
+                settingsui::HeadsetStatus({hsc::State::Checking});
+                SetEvent(g_refreshEvt);
+            }
+            return 0;
+        case WM_HEADSETS:{
+            auto* report=reinterpret_cast<hsc::Report*>(lp);
+            if(headsetEnabled.load()&&wp==headsetGeneration.load()&&report->state!=hsc::State::Cancelled){
+                settingsui::HeadsetStatus(*report);
+                OnResults(report->devices,true);
+            }
+            delete report;return 0;
+        }
+        case WM_SETTINGS:{
+            auto next=settings::Load();
+            bool reset=next.showWeather!=g_config.showWeather||next.city!=g_config.city||
+                next.latitude!=g_config.latitude||next.longitude!=g_config.longitude||
+                next.ActiveSource()!=g_config.ActiveSource()||next.language!=g_config.language||
+                next.weatherApiKey!=g_config.weatherApiKey||next.accuweatherKey!=g_config.accuweatherKey;
+            bool refresh=reset||next.weatherMinutes!=g_config.weatherMinutes;
+            g_config=std::move(next);
+            if(refresh)RequestWeather(reset);
+            if(headsetEnabled.exchange(g_config.headsetControl)!=g_config.headsetControl){
+                ++headsetGeneration;
+                if(g_config.headsetControl){ResetEvent(headsetCancel);settingsui::HeadsetStatus({hsc::State::Checking});}
+                else{SetEvent(headsetCancel);settingsui::HeadsetStatus({hsc::State::Disabled});
+                    std::vector<DeviceStatus> none;OnResults(none,true);}
+            }
+            ConfigureUpdates();widget::SetCardTransparency(g_config.cardTransparency);i18n::Configure(g_config.language);g_pollInterval=g_config.batteryMinutes*60000u;ApplyColors(g_config.taskbarColor);SetEvent(g_refreshEvt);return 0;
+        }
+        case WM_ENV:{
+            std::unique_ptr<environment::Snapshot> result(reinterpret_cast<environment::Snapshot*>(lp));
+            if(wp!=weatherGeneration||!SameWeather(*result))return 0;
+            g_environment=std::move(*result);CheckNotices(g_environment);UpdateEnvironmentTray();UpdateWidget();UpdatePlaceholder();return 0;
+        }
         case WM_LOCK:{auto* result=(std::wstring*)lp;g_lockStatus=*result;delete result;settingsui::Update(g_displayItems,ProviderStatus());return 0;}
         case WM_RESULTS: {
             auto* v = reinterpret_cast<std::vector<DeviceStatus>*>(lp);
@@ -650,16 +771,14 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_WIDGET_CLICK:
             ShowMenu();
             return 0;
-        case WM_ENDSESSION:  // sign-out / shutdown / installer restart manager
-            if (wp) DestroyWindow(h);
-            return 0;
         case WM_DEVICECHANGE:
             if (wp == DBT_DEVICEARRIVAL || wp == DBT_DEVICEREMOVECOMPLETE) RefreshSoon(2500);
             return TRUE;
         case WM_POWERBROADCAST:
-            if (wp == PBT_APMRESUMEAUTOMATIC) RefreshSoon(5000);
+            if (wp == PBT_APMRESUMEAUTOMATIC){RefreshSoon(5000);SetTimer(h,17,5000,nullptr);}
             return TRUE;
         case WM_TIMER:
+            if(wp==17){KillTimer(h,17);RequestWeather(false);}
             if(wp==rainNotice.timer)rainNotice.Clear();
             if(wp==updateNotice.timer)updateNotice.Clear();
             if(wp==warningTimer)ClearWarning();
@@ -676,15 +795,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_DESTROY:
             rainNotice.Clear();updateNotice.Clear();ClearWarning();
-            settingsui::Close();
-            KillTimer(h, TIMER_WIDGET);
-            widget::Destroy();
-            SetEvent(g_stopEvt);
-            if (g_worker) WaitForSingleObject(g_worker, INFINITE);
-            if(updateWorker)WaitForSingleObject(updateWorker,INFINITE);
-            if(g_environmentWorker)WaitForSingleObject(g_environmentWorker,INFINITE);
-            ShutdownDevices();
-            lockscreen::Stop();
+            if(cleanupThread){CloseHandle(cleanupThread);cleanupThread=nullptr;}
             for(int i=0;i<2;++i){if(g_environmentAdded[i])TrayDelete(2+i);if(g_environmentIcons[i])DestroyIcon(g_environmentIcons[i]);}
             for (auto& [k, e] : g_entries) {
                 if (e.added) TrayDelete(e.uid);
@@ -715,7 +826,12 @@ int ListToConsole(bool dump) {
         write(DumpHidCollections());
         return 0;
     }
-    auto list = PollAllDevices();
+    DeviceClaims claims;
+    auto list = PollAllDevices(&claims);
+    if(settings::Load().headsetControl){
+        auto extra=hsc::Poll(claims,nullptr,nullptr);
+        list.insert(list.end(),extra.devices.begin(),extra.devices.end());
+    }
     if (list.empty()) write(L"No devices with battery info found.\n");
     for (auto& s : list) {
         std::wstring line = s.name + L"  [" + s.via + L"]  ";
@@ -733,19 +849,39 @@ int ListToConsole(bool dump) {
 
 }  // namespace
 
+// A disappearing window alone is not sufficient: the installer must only
+// replace the executable once the process has released its mapped files.
+static int CloseAndWait(HWND target,DWORD timeout){
+    DWORD pid=0;GetWindowThreadProcessId(target,&pid);
+    if(!pid||pid==GetCurrentProcessId())return 2;
+    HANDLE process=OpenProcess(SYNCHRONIZE,FALSE,pid);
+    if(!process)return 2;
+    bool done=PostMessageW(target,WM_CLOSE,0,0)&&WaitForSingleObject(process,timeout)==WAIT_OBJECT_0;
+    CloseHandle(process);return done?0:3;
+}
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     if (cmdLine && wcsstr(cmdLine, L"--list")) return ListToConsole(false);
     if (cmdLine && wcsstr(cmdLine, L"--dump")) return ListToConsole(true);
-    if (cmdLine && wcsstr(cmdLine, L"--quit")) {  // used by the installer before upgrading/uninstalling
-        if (HWND w = FindWindowW(L"BattSkyWnd", nullptr)) {
-            PostMessageW(w, WM_CLOSE, 0, 0);
-            for (int i = 0; i < 50 && FindWindowW(L"BattSkyWnd", nullptr); i++) Sleep(100);
+    if (cmdLine && !_wcsicmp(cmdLine,L"--quit")) {
+        HWND w=FindWindowW(L"BattSkyWnd",nullptr);
+        if(!w){
+            HANDLE running=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\BattSkyTray");
+            if(!running)return GetLastError()==ERROR_FILE_NOT_FOUND?0:2;
+            CloseHandle(running);return 2;
         }
-        return 0;
+        return CloseAndWait(w,25000);
+    }
+    if(cmdLine && !_wcsicmp(cmdLine,L"--restore-lockscreen")){
+        HANDLE guard=CreateMutexW(nullptr,TRUE,L"Local\\BattSkyTray");
+        if(!guard)return 2;
+        if(GetLastError()==ERROR_ALREADY_EXISTS){CloseHandle(guard);return 2;}
+        int result=lockscreen::RestoreForUninstall();
+        ReleaseMutex(guard);CloseHandle(guard);return result;
     }
     g_inst = inst;
 
     HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\BattSkyTray");
+    if(!mutex)return 2;
     if (GetLastError() == ERROR_ALREADY_EXISTS){if(cmdLine&&wcsstr(cmdLine,L"--settings"))PostMessageW(FindWindowW(L"BattSkyWnd",nullptr),WM_OPEN_SETTINGS,0,0);CloseHandle(mutex);return 0;}
     Gdiplus::GdiplusStartupInput graphicsInput;ULONG_PTR graphicsToken=0;Gdiplus::GdiplusStartup(&graphicsToken,&graphicsInput,nullptr);
     g_config=settings::Load();
@@ -773,6 +909,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     g_refreshEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_stopEvt = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     g_environmentEvt=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    if(!g_refreshEvt||!g_stopEvt||!g_environmentEvt)return 2;
     lockscreen::Start(g_hwnd,WM_LOCK);
     widget::SetCardTransparency(g_config.cardTransparency);
     widget::SetColor(g_config.taskbarColor);
@@ -781,14 +918,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     Reconcile();
     UpdatePlaceholder();  // something to click on until the first poll finishes
     SetTimer(g_hwnd, TIMER_WIDGET, 1000, nullptr);
+    headsetEnabled=g_config.headsetControl;
+    headsetCancel=CreateEventW(nullptr,TRUE,!g_config.headsetControl,nullptr);
+    settingsui::HeadsetStatus({g_config.headsetControl?hsc::State::Checking:hsc::State::Disabled});
     g_worker = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
 
     updateEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     if(updateEvent)updateWorker=CreateThread(nullptr,0,UpdateWorker,nullptr,0,nullptr);
     ConfigureUpdates();
     if(!updateWorker)settingsui::ReleaseStatus(L"Проверка недоступна",L"");
+    RequestWeather(true);ResetEvent(g_environmentEvt);
     g_environmentWorker=CreateThread(nullptr,0,EnvironmentWorker,nullptr,0,nullptr);
-    if(cmdLine&&wcsstr(cmdLine,L"--settings"))PostMessageW(g_hwnd,WM_OPEN_SETTINGS,0,0);
+    if((cmdLine&&wcsstr(cmdLine,L"--settings"))||(g_config.showWeather&&g_config.city.empty()))PostMessageW(g_hwnd,WM_OPEN_SETTINGS,0,0);
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
         if(settingsui::Translate(&m))continue;
@@ -796,6 +937,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
         DispatchMessageW(&m);
     }
     // drain results posted after shutdown started
+    if(headsetCancel)CloseHandle(headsetCancel);
+    while(PeekMessageW(&m,nullptr,WM_HEADSETS,WM_HEADSETS,PM_REMOVE))delete reinterpret_cast<hsc::Report*>(m.lParam);
     while (PeekMessageW(&m, nullptr, WM_RESULTS, WM_RESULTS, PM_REMOVE)) delete reinterpret_cast<std::vector<DeviceStatus>*>(m.lParam);
     while(PeekMessageW(&m,nullptr,WM_ENV,WM_ENV,PM_REMOVE))delete (environment::Snapshot*)m.lParam;
     while(PeekMessageW(&m,nullptr,WM_LOCK,WM_LOCK,PM_REMOVE))delete (std::wstring*)m.lParam;

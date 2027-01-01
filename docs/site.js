@@ -34,10 +34,10 @@ function renderReleases(list){
  if(!rows.length)return;
  const file=(r,setup)=>r.assets.find(a=>a.state==='uploaded'&&a.name===(setup?'BattSkyra-Setup-'+r.tag_name.slice(1)+'.exe':'BattSkyra-'+r.tag_name.slice(1)+'-windows-x64.zip'));
  const latest=rows.find(r=>file(r,true)&&file(r,false));
- const label=r=>r.tag_name+(r.prerelease?' · Pre-release':' · '+tr('Стабильная','Stable'));
+ const label=r=>r.tag_name+(r.tag_name==='v0.9.0'&&r.prerelease?' RC1':'')+(r.prerelease?' · Pre-release':' · '+tr('Стабильная','Stable'));
  const date=r=>new Date(r.published_at).toLocaleDateString(en?'en-GB':'ru-RU');
  const page=r=>repo+'/releases/tag/'+r.tag_name;
- if(latest&&versionOrder(latest,{tag_name:'v0.3.2'})<=0){
+ if(latest&&versionOrder(latest,{tag_name:'v0.9.0'})<=0){
   const setup=file(latest,true),zip=file(latest,false),base=repo+'/releases/download/'+latest.tag_name+'/';
   by('version').href=page(latest);by('version').textContent=label(latest);by('setup').href=base+setup.name;by('zip').href=base+zip.name;
   by('size').textContent=' · '+count(Math.round(setup.size/1048576*10)/10)+tr(' МБ',' MB')+' · '+date(latest);

@@ -8,6 +8,6 @@ Device driver implementations and protocol documentation retain their respective
 
 Default weather: Open-Meteo https://open-meteo.com/ (data: CC BY 4.0). City lookup: Open-Meteo geocoding using GeoNames https://www.geonames.org/. https://creativecommons.org/licenses/by/4.0/ . Values are rounded, localized, mapped to icons and converted to local units. API terms: https://open-meteo.com/en/terms .
 
-Optional current weather: WeatherAPI.com https://www.weatherapi.com/ and AccuWeather https://www.accuweather.com/ . Use your own keys and comply with the respective service terms and quotas. HeadsetControl is optional and not bundled.
+Optional current weather: WeatherAPI.com https://www.weatherapi.com/ and AccuWeather https://www.accuweather.com/ . Use your own keys and comply with the respective service terms and quotas. HeadsetControl 4.4.0 by Sapd and contributors is an optional, separate program under GNU GPL v3. Upstream: https://github.com/Sapd/HeadsetControl/releases/tag/4.4.0 . The unmodified Windows x86_64 executable, corresponding headsetcontrol-4.4.0.tar.gz source and LICENSE.txt are provided together in the HeadsetControl subfolder when included.
 
 Upstream: https://github.com/unioneon/Wedgu and https://github.com/krisgfx9/Wireless-Device-Battery-Monitor . See UPSTREAM-README.md and LOCAL-CHANGES.md in the matching source package for driver acknowledgements.

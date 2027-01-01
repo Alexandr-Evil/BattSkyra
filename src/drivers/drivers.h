@@ -187,7 +187,7 @@ void PollAlienware(PollContext& ctx);  // Alienware AW920H headset on its 2.4 GH
 void PollPressPlayIcarus(PollContext& ctx);  // ICARUS V2 Nearlink on its 7768:6434 receiver
 void PollScyrox(PollContext& ctx);        // Scyrox V12M on its 2.4 GHz receiver (395A:0006), read-only profile read
 // Fallbacks.
-void PollHeadsetControl(PollContext &ctx); // only if headsetcontrol.exe is installed
+
 std::wstring HidContainer(const std::wstring& path);  // container id of the physical device behind a HID path
 void PollUnsupported(PollContext& ctx);  // last: wireless mice / keyboards no driver could read, flagged `unsupported`
 void PollArmorX(PollContext& ctx);  // BigBigWon Armor X Pro: level over Bluetooth LE while on its 045E:0B12 dongle

@@ -59,8 +59,23 @@ test: build/app_res.o
 
 .PHONY: clean test
 
-.PHONY: smoke
-smoke: BattSkyra.exe
+.PHONY: smoke check quick-test
+# In CI run the entire suite; allow a quick offline smoke run on developer PCs.
+ifeq ($(GITHUB_ACTIONS),true)
+smoke: check
+else
+smoke: quick-test
+endif
+check: quick-test
+	$(MAKE) test
+	$(MAKE) -j4 -f tests/upstream-drivers.mk upstream-driver-tests
+quick-test: BattSkyra.exe
+	$(CXX) $(CXXFLAGS) tests/refresh_test.cpp build/i18n.o build/app_res.o -o build/refresh_test.exe $(LIBS)
+	./build/refresh_test.exe
+	$(CXX) $(CXXFLAGS) tests/lockscreen_restore_test.cpp -o build/lockscreen_restore_test.exe $(LIBS)
+	./build/lockscreen_restore_test.exe
+	$(CXX) $(CXXFLAGS) tests/headsetcontrol_test.cpp -o build/headsetcontrol_test.exe -lbcrypt
+	./build/headsetcontrol_test.exe
 	$(CXX) $(CXXFLAGS) -DUNICODE tests/widget_preview.cpp build/i18n.o build/app_res.o -o build/card_preview.exe $(LIBS)
 	./build/card_preview.exe
 	$(CXX) $(CXXFLAGS) tests/environment_test.cpp build/environment.o build/app_settings.o build/i18n.o build/app_res.o -o build/environment_test.exe $(LIBS)

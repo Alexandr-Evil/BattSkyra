@@ -42,7 +42,9 @@ int main(){
     assert(sent[0]==std::vector<BYTE>({0,0x80,0,0,0,0,0,0,0x7F})&&sent[1]==std::vector<BYTE>({0,0x80,255,0,0,0,0,0,0x80}));
     ctx=Poll({cmd},{{6,0x56,63,1}});assert(ctx.out.empty()&&opened.empty());
     for(int fault=0;fault<6;++fault){auto c=headset;if(fault==0)++c.vid;if(fault==1)c.pid=0xFFFF;if(fault==2)++c.caps.UsagePage;
-        if(fault==3)++c.caps.Usage;if(fault==4)--c.caps.InputReportByteLength;if(fault==5)--c.caps.OutputReportByteLength;
+        if(fault==3)++c.caps.Usage;
+        if(fault==4)--c.caps.InputReportByteLength;
+        if(fault==5)--c.caps.OutputReportByteLength;
         ctx=Poll({c},{{0x55,0x65,46,2}});assert(ctx.out.empty()&&opened.empty());}
     writeOk=false;ctx=Poll({headset},{{0x55,0x65,46,2}});assert(ctx.out.empty());writeOk=true;
     for(auto r:{std::vector<BYTE>{},std::vector<BYTE>{0x55},std::vector<BYTE>{0x55,0x65,101,2},std::vector<BYTE>{0x55,0x65,50,1}})assert(!ferloom::Headset55(r).valid);

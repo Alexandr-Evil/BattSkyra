@@ -3,7 +3,7 @@
 #include "drivers/drivers.h"
 #include "hid.h"
 
-std::vector<DeviceStatus> PollAllDevices() {
+std::vector<DeviceStatus> PollAllDevices(DeviceClaims* claims) {
     PollContext ctx;
     ctx.colls = EnumHid();
     PollFerloomHid(ctx);
@@ -122,13 +122,14 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollMaono(ctx);  // MAONO PD200W receiver (352F:040E), experimental battery query
     PollPressPlayIcarus(ctx);
     PollSennheiser(ctx); // separate, unverified GSP 670 experiment
-    PollHeadsetControl(ctx);
+    // HeadsetControl runs after native results have reached the UI.
     PollJblSpeaker(ctx);  // before the Bluetooth fallback, which skips devices already listed by name
     PollFerloomBle(ctx);
     PollBluetooth(ctx);   // before the generic HID check: Windows' own level wins for the same device
     PollGenericHid(ctx);
     PollArmorX(ctx);  // claims 045E:0B12 so the Xbox fallback skips the dongle's fake "Full" (PR #145)
     PollXInput(ctx);
+    if(claims)*claims=std::move(ctx.claimed);
     return ctx.out;
 }
 

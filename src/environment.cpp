@@ -4,6 +4,15 @@
 #include "../vendor/json.hpp"
 #include <winhttp.h>
 #include <cmath>
+#include <atomic>
+namespace environment {
+static std::atomic<bool> stopping{false};
+static std::atomic<int> jobs{0};
+void RequestStop(){stopping=true;}
+bool Stopping(){return stopping.load();}
+void NetworkJob(bool start){jobs.fetch_add(start?1:-1);}
+bool PendingNetworkJobs(){return jobs.load()!=0;}
+}
 #include <ctime>
 #include <sstream>
 #include <iomanip>
@@ -14,18 +23,25 @@ using nlohmann::json;
 std::wstring Wide(const std::string& s){if(s.empty())return {};int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,s.data(),(int)s.size(),nullptr,0);if(!n)return {};std::wstring v(n,0);MultiByteToWideChar(CP_UTF8,0,s.data(),(int)s.size(),v.data(),n);return v;}
 struct Handle {HINTERNET p;~Handle(){if(p)WinHttpCloseHandle(p);}};
 struct Response {DWORD status=0;std::string body;};
+#ifdef BATTSKYRA_POLL_TEST
+Response Get(const wchar_t*,const std::wstring&);
+#else
 Response Get(const wchar_t* host,const std::wstring& path) {
-    Response r;Handle session{WinHttpOpen(L"BattSkyra/0.3.2",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)};
-    if(!session.p)return r;WinHttpSetTimeouts(session.p,4000,4000,6000,6000);
+    if(environment::Stopping())return {};
+    const auto deadline=GetTickCount64()+14000;
+    Response r;Handle session{WinHttpOpen(L"BattSkyra/0.9.0-RC1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)};
+    if(!session.p||!WinHttpSetTimeouts(session.p,2500,3000,4000,4000))return r;
+    DWORD attempts=1;WinHttpSetOption(session.p,WINHTTP_OPTION_CONNECT_RETRIES,&attempts,sizeof(attempts));
     Handle connection{WinHttpConnect(session.p,host,INTERNET_DEFAULT_HTTPS_PORT,0)};if(!connection.p)return r;
     Handle request{WinHttpOpenRequest(connection.p,L"GET",path.c_str(),nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE)};if(!request.p)return r;
     DWORD redirect=WINHTTP_OPTION_REDIRECT_POLICY_NEVER;WinHttpSetOption(request.p,WINHTTP_OPTION_REDIRECT_POLICY,&redirect,sizeof(redirect));
     const wchar_t* headers=L"Accept: application/json\r\n";
-    if(!WinHttpSendRequest(request.p,headers,(DWORD)-1,WINHTTP_NO_REQUEST_DATA,0,0,0)||!WinHttpReceiveResponse(request.p,nullptr))return r;
+    if(environment::Stopping()||!WinHttpSendRequest(request.p,headers,(DWORD)-1,WINHTTP_NO_REQUEST_DATA,0,0,0)||!WinHttpReceiveResponse(request.p,nullptr))return r;
     DWORD size=sizeof(r.status);WinHttpQueryHeaders(request.p,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&r.status,&size,nullptr);
-    for(;;){DWORD available=0;if(!WinHttpQueryDataAvailable(request.p,&available)){r.status=0;break;}if(!available)break;if(r.body.size()+available>2*1024*1024){r.status=0;break;}size_t offset=r.body.size();r.body.resize(offset+available);DWORD read=0;if(!WinHttpReadData(request.p,r.body.data()+offset,available,&read)){r.status=0;break;}r.body.resize(offset+read);if(!read)break;}
+    for(;;){if(environment::Stopping()||GetTickCount64()>=deadline)return {};DWORD available=0;if(!WinHttpQueryDataAvailable(request.p,&available)){r.status=0;break;}if(!available)break;if(r.body.size()+available>2*1024*1024){r.status=0;break;}size_t offset=r.body.size();r.body.resize(offset+available);DWORD read=0;if(!WinHttpReadData(request.p,r.body.data()+offset,available,&read)){r.status=0;break;}r.body.resize(offset+read);if(!read)break;}
     return r;
 }
+#endif
 std::wstring Encode(const std::wstring&s){int n=WideCharToMultiByte(CP_UTF8,0,s.data(),(int)s.size(),nullptr,0,nullptr,nullptr);std::string u(n,0);WideCharToMultiByte(CP_UTF8,0,s.data(),(int)s.size(),u.data(),n,nullptr,nullptr);std::wstring out;const wchar_t* hex=L"0123456789ABCDEF";for(unsigned char c:u){if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='.'||c=='_'||c=='~')out+=(wchar_t)c;else{out+=L'%';out+=hex[c>>4];out+=hex[c&15];}}return out;}
 std::wstring Coordinates(const AppSettings&s){std::wostringstream out;out.imbue(std::locale::classic());out<<std::fixed<<std::setprecision(5)<<s.latitude<<L","<<s.longitude;return out.str();}
 bool OldEpoch(int64_t epoch,int hours){return epoch<=0||std::time(nullptr)-epoch>hours*3600;}
@@ -115,32 +131,37 @@ bool ParseOpenMeteo(const std::string& body,Reading& out){
             int code=m.at("weather_code").at(i).get<int>();
             std::time_t t=ts+offset;std::tm local{};wchar_t stamp[8]{};
             if(gmtime_s(&local,&t)||!std::wcsftime(stamp,8,L"%H:%M",&local))break;
-            v.precipLabel=(code>=71&&code<=77)||code==85||code==86?L"Снег":code>=95?L"Гроза":code>=51&&code<=82?L"Дождь":L"Осадки";
+            int icon=0;std::wstring event;
+            if(code<50||!Condition(code,true,icon,event))event=L"Осадки";
+            v.precipLabel=i18n::T(event);
             v.precipTime=stamp;v.precipEpoch=ts;break;
         }
     }catch(const json::exception&){}
-    v.summary=label;v.provider=L"Open-Meteo";
+    label=i18n::T(label);v.summary=label;v.provider=L"Open-Meteo";
     auto add=[&](const char* key,const wchar_t* prefix,const wchar_t* unit,double factor=1.){
         if(c.contains(key)&&c[key].is_number()){
-            auto value=std::to_wstring(std::lround(c[key].get<double>()*factor))+unit;
-            v.metrics.emplace_back(prefix,value);
-            label+=std::wstring(L" · ")+prefix+L" "+value;
+            auto value=std::to_wstring(std::lround(c[key].get<double>()*factor))+i18n::T(unit);
+            v.metrics.emplace_back(i18n::T(prefix),value);
+            label+=std::wstring(L" · ")+i18n::T(prefix)+L" "+value;
         }
     };
     add("apparent_temperature",L"Ощущается",L"°C");add("wind_speed_10m",L"Ветер",L" м/с");
     add("relative_humidity_2m",L"Влажность",L"%");add("surface_pressure",L"Давление",L" мм рт. ст.",0.750062);
     std::time_t local=epoch+offset;std::tm tm{};wchar_t stamp[32]{};
     if(gmtime_s(&tm,&local)||!std::wcsftime(stamp,32,L"%d.%m.%Y %H:%M",&tm))return false;
-    v.observed=stamp;v.stale=OldEpoch(epoch,4);v.valid=true;v.value=(int)std::round(temp);
+    v.observedEpoch=epoch;v.observed=stamp;v.stale=OldEpoch(epoch,4);v.valid=true;v.value=(int)std::round(temp);
     v.detail=label+L" · Open-Meteo";out=std::move(v);return true;
  }catch(...){return false;}
 }
-bool ParseWeatherAPI(const std::string&body,Reading&out){try{auto j=json::parse(body);auto c=j.at("current");double temp=c.at("temp_c").get<double>();int code=c.at("condition").at("code").get<int>();bool day=c.value("is_day",1)!=0;int icon=WeatherApiIcon(code,day);int64_t epoch=c.at("last_updated_epoch").get<int64_t>();if(!std::isfinite(temp)||temp< -100||temp>70||icon<0||epoch<=0)return false;Reading r;r.valid=true;r.value=(int)std::round(temp);r.icon=icon;r.observed=Wide(c.at("last_updated").get<std::string>());r.stale=OldEpoch(epoch,4);r.summary=Wide(c.at("condition").at("text").get<std::string>());r.provider=L"WeatherAPI.com";r.detail=r.summary+L" · "+r.provider;out=std::move(r);return true;}catch(...){return false;}}
-bool ParseWeather(const std::string&body,Reading&out){try{auto j=json::parse(body);auto p=j.at(0);double temp=p.at("Temperature").at("Metric").at("Value").get<double>();int icon=p.at("WeatherIcon").get<int>();auto ts=p.at("LocalObservationDateTime").get<std::string>();if(!std::isfinite(temp)||temp< -100||temp>70||icon<1||icon>44||ts.size()<19)return false;Reading r;r.valid=true;r.value=(int)std::round(temp);r.icon=icon;r.observed=Wide(ts);auto epoch=p.at("EpochTime").get<int64_t>();r.stale=OldEpoch(epoch,4);r.summary=Wide(p.at("WeatherText").get<std::string>());r.provider=L"AccuWeather";r.detail=r.summary+L" · "+r.provider;out=std::move(r);return true;}catch(...){return false;}}
+bool ParseWeatherAPI(const std::string&body,Reading&out){try{auto j=json::parse(body);auto c=j.at("current");double temp=c.at("temp_c").get<double>();int code=c.at("condition").at("code").get<int>();bool day=c.value("is_day",1)!=0;int icon=WeatherApiIcon(code,day);int64_t epoch=c.at("last_updated_epoch").get<int64_t>();if(!std::isfinite(temp)||temp< -100||temp>70||icon<0||epoch<=0)return false;Reading r;r.valid=true;r.value=(int)std::round(temp);r.icon=icon;r.observed=Wide(c.at("last_updated").get<std::string>());if(epoch<=0||epoch>std::time(nullptr)+3600)return false;r.observedEpoch=epoch;r.stale=OldEpoch(epoch,4);r.summary=Wide(c.at("condition").at("text").get<std::string>());r.provider=L"WeatherAPI.com";r.detail=r.summary+L" · "+r.provider;out=std::move(r);return true;}catch(...){return false;}}
+bool ParseWeather(const std::string&body,Reading&out){try{auto j=json::parse(body);auto p=j.at(0);double temp=p.at("Temperature").at("Metric").at("Value").get<double>();int icon=p.at("WeatherIcon").get<int>();auto ts=p.at("LocalObservationDateTime").get<std::string>();if(!std::isfinite(temp)||temp< -100||temp>70||icon<1||icon>44||ts.size()<19)return false;Reading r;r.valid=true;r.value=(int)std::round(temp);r.icon=icon;r.observed=Wide(ts);auto epoch=p.at("EpochTime").get<int64_t>();if(epoch<=0||epoch>std::time(nullptr)+3600)return false;r.observedEpoch=epoch;r.stale=OldEpoch(epoch,4);r.summary=Wide(p.at("WeatherText").get<std::string>());r.provider=L"AccuWeather";r.detail=r.summary+L" · "+r.provider;out=std::move(r);return true;}catch(...){return false;}}
 bool SearchCities(const std::wstring& query,const std::wstring&,int,std::vector<Place>& places,std::wstring& error){
  places.clear();error.clear();
  if(query.size()<2||query.size()>100){error=L"Введите название города (от 2 букв).";return false;}
- auto path=L"/v1/search?language=ru&count=30&name="+Encode(query);
+ auto language=i18n::Code();
+ for(auto ch:query)if(ch>=0x0400&&ch<=0x04ff){language=L"ru";break;}
+ if(language==L"zh-CN")language=L"zh";
+ auto path=L"/v1/search?language="+Encode(language)+L"&count=30&name="+Encode(query);
  auto response=Get(L"geocoding-api.open-meteo.com",path);
  if(!response.status)response=Get(L"geocoding-api.open-meteo.com",path);
  if(response.status!=200){error=L"Поиск Open-Meteo недоступен. Повторите позже.";return false;}
@@ -158,27 +179,58 @@ bool SearchCities(const std::wstring& query,const std::wstring&,int,std::vector<
  }catch(...){places.clear();error=L"Ошибка ответа Open-Meteo";return false;}
  if(places.empty()){error=L"Город не найден. Уточните название.";return false;}return true;
 }
-Snapshot Client::Poll(const AppSettings& s){
-    data.location=Coordinates(s);return PollWeather(s);
+std::wstring LocationKey(const AppSettings& s){return s.city.empty()?L"":Coordinates(s);}
+Snapshot Client::Poll(const AppSettings& s,bool force){
+    data.location=LocationKey(s);data.source=s.ActiveSource();
+    return PollWeather(s,force);
 }
-Snapshot Client::PollWeather(const AppSettings&s){const int source=s.ActiveSource();
- uint64_t now=GetTickCount64();auto coords=Coordinates(s);std::wstring identity=std::to_wstring(source)+L"|"+(source==0?s.weatherApiKey:source==1?s.accuweatherKey:L"")+L"|"+coords+L"|"+std::to_wstring(s.weatherMinutes)+L"|"+i18n::Code();if(identity!=weatherIdentity){weatherIdentity=identity;weatherDue=0;location.clear();data.weather={};}
- if(!s.showWeather){weatherDue=0;data.weather={};data.weather.detail=L"отключена";return data;}if(now<weatherDue)return data;weatherDue=now+(uint64_t)s.weatherMinutes*60*1000;
- if(source==AppSettings::OpenMeteo){
-    auto split=coords.find(L',');
-    auto path=L"/v1/forecast?latitude="+coords.substr(0,split)+L"&longitude="+coords.substr(split+1)+
-        L"&current=temperature_2m,weather_code,is_day,apparent_temperature,wind_speed_10m,relative_humidity_2m,surface_pressure&wind_speed_unit=ms&timezone=auto&timeformat=unixtime&hourly=temperature_2m,weather_code,is_day&forecast_days=2&minutely_15=precipitation,weather_code&forecast_minutely_15=8";
-    auto response=Get(L"api.open-meteo.com",path);
-    if(response.status!=200||!ParseOpenMeteo(response.body,data.weather)){
-        Failed(data.weather,response.status);
-        if(response.status==401||response.status==403)data.weather.detail=L"Доступ к Open-Meteo ограничен";
-        if(response.status==429)weatherDue=now+3600000;
-        else if(!response.status||response.status>=500)weatherDue=now+120000;
+Snapshot Client::PollWeather(const AppSettings& s,bool force){
+    const int source=data.source;
+    const uint64_t now=GetTickCount64();
+    const auto& coords=data.location;
+    auto identity=std::to_wstring(source)+L"|"+(source==0?s.weatherApiKey:source==1?s.accuweatherKey:L"")+
+                  L"|"+coords+L"|"+i18n::Code();
+    auto& reading=data.weather;
+    if(identity!=weatherIdentity){weatherIdentity=identity;weatherDue=0;location.clear();reading={};}
+    if(!s.showWeather||coords.empty()){
+        weatherDue=0;reading={};reading.detail=s.showWeather?L"Выберите город":L"отключена";return data;
     }
- }else if(source==AppSettings::WeatherApi){if(s.weatherApiKey.empty()){data.weather={};data.weather.detail=L"Добавьте API-ключ WeatherAPI.com в настройках";return data;}auto r=Get(L"api.weatherapi.com",L"/v1/current.json?lang=ru&key="+Encode(s.weatherApiKey)+L"&q="+Encode(coords));if(r.status!=200||!ParseWeatherAPI(r.body,data.weather)){Failed(data.weather,r.status);if(r.status==401||r.status==403||r.status==429)weatherDue=now+60*60*1000;}}
- else {if(s.accuweatherKey.empty()){data.weather={};data.weather.detail=L"Добавьте API-ключ AccuWeather в настройках";return data;}DWORD status=200;if(location.empty()){auto r=Get(L"dataservice.accuweather.com",L"/locations/v1/cities/geoposition/search?q="+Encode(coords)+L"&language="+Encode(i18n::Code())+L"&apikey="+Encode(s.accuweatherKey));status=r.status;if(status==200)try{location=Wide(json::parse(r.body).at("Key").get<std::string>());}catch(...){status=0;}}
-  if(!location.empty()){auto r=Get(L"dataservice.accuweather.com",L"/currentconditions/v1/"+Encode(location)+L"?language="+Encode(i18n::Code())+L"&apikey="+Encode(s.accuweatherKey));status=r.status;if(status!=200||!ParseWeather(r.body,data.weather)){Failed(data.weather,status);if(status==401||status==403||status==429)weatherDue=now+60*60*1000;}}else {Failed(data.weather,status);if(status==401||status==403||status==429)weatherDue=now+60*60*1000;}
- }
- return data;
+    if(reading.valid&&OldEpoch(reading.observedEpoch,4)){
+        reading={};reading.detail=L"Данные устарели";
+    }
+    if(now<rateLimit[source]){Failed(reading,429);return data;}
+    if(!force&&now<weatherDue)return data;
+    weatherDue=now+(uint64_t)s.weatherMinutes*60000;
+    auto fail=[&](DWORD status){
+        Failed(reading,status);
+        if(status==429){rateLimit[source]=GetTickCount64()+3600000;weatherDue=rateLimit[source];}
+        else if(status==401||status==403){
+            weatherDue=now+3600000;
+            if(source==AppSettings::OpenMeteo)reading.detail=L"Доступ к Open-Meteo ограничен";
+        }else weatherDue=now+120000;
+    };
+    if(source==AppSettings::OpenMeteo){
+        auto split=coords.find(L',');
+        auto path=L"/v1/forecast?latitude="+coords.substr(0,split)+L"&longitude="+coords.substr(split+1)+
+          L"&current=temperature_2m,weather_code,is_day,apparent_temperature,wind_speed_10m,relative_humidity_2m,surface_pressure&wind_speed_unit=ms&timezone=auto&timeformat=unixtime&hourly=temperature_2m,weather_code,is_day&forecast_days=2&minutely_15=precipitation,weather_code&forecast_minutely_15=8";
+        auto response=Get(L"api.open-meteo.com",path);
+        if(response.status!=200||!ParseOpenMeteo(response.body,reading))fail(response.status);
+    }else if(source==AppSettings::WeatherApi){
+        auto response=Get(L"api.weatherapi.com",L"/v1/current.json?lang="+Encode(i18n::Code())+L"&key="+Encode(s.weatherApiKey)+L"&q="+Encode(coords));
+        if(response.status!=200||!ParseWeatherAPI(response.body,reading))fail(response.status);
+    }else{
+        auto suffix=L"language="+Encode(i18n::Code())+L"&apikey="+Encode(s.accuweatherKey);
+        if(location.empty()){
+            auto r=Get(L"dataservice.accuweather.com",L"/locations/v1/cities/geoposition/search?q="+Encode(coords)+L"&"+suffix);
+            if(r.status==200)try{location=Wide(json::parse(r.body).at("Key").get<std::string>());}catch(const json::exception&){}
+            if(location.empty()){fail(r.status);return data;}
+        }
+        auto r=Get(L"dataservice.accuweather.com",L"/currentconditions/v1/"+Encode(location)+L"?"+suffix);
+        if(r.status!=200||!ParseWeather(r.body,reading))fail(r.status);
+    }
+    if(reading.valid&&OldEpoch(reading.observedEpoch,4)){
+        reading={};reading.detail=L"Данные устарели";weatherDue=now+120000;
+    }
+    return data;
 }
 }

@@ -5,6 +5,7 @@
 struct AppSettings {
     std::wstring language=L"system";
     int batteryMinutes=1;
+    bool headsetControl=true; // only the verified optional component can run
     int cardTransparency=14; // percent transparent; ~220/255 opacity
     int warningPercent=15; // 0 disables low battery notifications
     static constexpr int WeatherApi=0, Accu=1, OpenMeteo=2;
@@ -23,16 +24,17 @@ struct AppSettings {
     int themeMode=0; // 0 = follow Windows, 1 = light, 2 = dark
     bool autostart=false;
     bool locationFromSystem=false;
-    bool lockscreenEnabled=true;
+    bool lockscreenEnabled=false;
     int lockscreenScale=55;
     COLORREF taskbarColor=CLR_INVALID,lockscreenColor=CLR_INVALID;
-    std::wstring city=L"Ташкент";
-    double latitude=41.3111,longitude=69.2797;
+    std::wstring city;
+    double latitude=0,longitude=0;
     std::wstring weatherApiKey,accuweatherKey;
     std::wstring lockscreenBackground;
 };
 namespace settings {
 AppSettings Load();
+void Normalize(AppSettings&);
 bool Save(const AppSettings& s,std::wstring& error);
 // An immediate colour change must not save unrelated, unfinished form edits.
 bool SaveColors(COLORREF selected,std::wstring& error);

@@ -1,8 +1,11 @@
 #pragma once
 #include "app_settings.h"
+#include "headset_support.h"
 #include "widget.h"
 #include <string>
 namespace settingsui {
+inline constexpr UINT CheckHeadsets=WM_APP+13;
+void HeadsetStatus(const hsc::Report& report);
 inline constexpr UINT ColorsChanged=WM_APP+8;
 inline constexpr UINT LanguageChanged=WM_APP+10;
 inline constexpr UINT DateChanged=WM_APP+9;

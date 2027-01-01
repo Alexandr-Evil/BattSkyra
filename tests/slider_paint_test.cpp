@@ -37,6 +37,12 @@ int main(){
  click(WEATHER_ACCU);assert(draft.weatherSource==1);click(ENABLE_ACCU);assert(draft.weatherSource==2);
  click(ENABLE_API);assert(Text(WEATHERAPI_KEY)==L"dummy");click(ENABLE_API);Page(0);
  puts("Optional provider toggles passed");
+ click(NAV_HSC);assert(page==4&&Checked(HSC_ON));
+ settingsui::HeadsetStatus({hsc::State::Missing});assert(Text(HSC_STATUS)==L"Компонент не установлен");
+ settingsui::HeadsetStatus({hsc::State::Empty});assert(Text(HSC_STATUS).find(L"4.4.0")!=std::wstring::npos);
+ click(HSC_ON);assert(!Checked(HSC_ON)&&!IsWindowEnabled(GetDlgItem(parent,HSC_TEST)));
+ click(HSC_ON);assert(IsWindowEnabled(GetDlgItem(parent,HSC_TEST)));Page(0);
+ puts("Headsets page, switch, status and scan button passed");
  assert(Checked(RAIN_ALERTS));click(RAIN_ALERTS);assert(!Checked(RAIN_ALERTS));
  Page(3);assert(Checked(AUTO_UPDATES)&&Checked(PREVIEW_UPDATES));
  settingsui::ReleaseStatus(L"GitHub: v0.3.3",L"v0.3.3");assert(Text(UPDATE_STATUS)==L"GitHub: v0.3.3");
@@ -60,6 +66,21 @@ int main(){
     widgetBounds.push_back(box);
  }
  puts("Widget controls fit inside cards without overlap");
+ for(int dpi:{96,120,144,168,192})for(int h:{720,768,1080,1440}){
+    int work=h-MulDiv(48,dpi,96),width=h==768?1366:1920;
+    auto fit=bounds::Settings(dpi,width,work,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX);
+    assert(fit.height<=work&&fit.width<=width);
+    int scale=bounds::CardDpi(dpi,width-32,work-32,525);
+    assert(MulDiv(525,scale,96)<=work-32);
+ }
+ SetText(CITY,L"DPI sample");
+ for(int dpi:{120,144,192,96}){
+    FitSettings(parent,dpi,RECT{0,0,1366,672},0,0);
+    RECT rc{},save{};GetWindowRect(parent,&rc);GetWindowRect(GetDlgItem(parent,SAVE),&save);
+    assert(rc.bottom<=672&&save.bottom<=rc.bottom&&Text(CITY)==L"DPI sample");
+ }
+ FitSettings(parent,96,RECT{-4000,-4000,-2000,-2000},-4000,-4000);
+ puts("Settings reflow, draft preservation, five-device card and DPI limits passed");
  HWND maxLabel=GetDlgItem(parent,702);
  RECT valueRect{},maxRect{};
  assert(maxLabel&&GetWindowRect(maxLabel,&maxRect)&&GetWindowRect(GetDlgItem(parent,701),&valueRect));

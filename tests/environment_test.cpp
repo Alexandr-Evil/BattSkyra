@@ -7,6 +7,13 @@ int main(int argc,char**argv){
  using namespace environment;
  if(argc>1&&std::string(argv[1])=="--live-weather"){auto s=settings::Load();s.showWeather=true;Client client;auto r=client.Poll(s);printf("Weather: valid=%d, stale=%d, temperature_C=%d, icon=%d\n",r.weather.valid,r.weather.stale,r.weather.value,r.weather.icon);return r.weather.valid?0:1;}
  AppSettings config;Client test;
+ assert(config.city.empty()&&!config.lockscreenEnabled);
+ assert(!test.Poll(config).weather.valid);
+ AppSettings bad;bad.city=L"Москва";bad.latitude=55.75;bad.longitude=37.62;
+ bad.batteryMinutes=0;bad.weatherMinutes=7;bad.lockscreenScale=500;
+ settings::Normalize(bad);assert(bad.city==L"Москва"&&bad.latitude==55.75&&bad.longitude==37.62);
+ assert(bad.batteryMinutes==1&&bad.weatherMinutes==30&&bad.lockscreenScale==55);
+ bad.latitude=91;settings::Normalize(bad);assert(bad.city.empty());
  {AppSettings s;std::wstring error;for(int n:{-1,0,14,70,71}){
     s.cardTransparency=n;assert(settings::Validate(s,error)==(n>=0&&n<=70));
  }}
@@ -21,14 +28,14 @@ int main(int argc,char**argv){
     printf("GitHub: ok=%d highest=%ls prerelease=%d newer=%d\n",remote.ok,remote.tag.c_str(),remote.preview,releases::Newer(remote.tag));
     return remote.ok?0:1;
  }
- auto fixture=R"([{"tag_name":"v0.3.10","draft":false,"prerelease":true},{"tag_name":"v0.3.4","draft":false,"prerelease":false},{"tag_name":"v0.3.9","draft":false,"prerelease":true},{"tag_name":"v2.0.0","draft":true,"prerelease":false}])";
+ auto fixture=R"([{"tag_name":"v0.10.10","draft":false,"prerelease":true},{"tag_name":"v0.3.4","draft":false,"prerelease":false},{"tag_name":"v0.3.9","draft":false,"prerelease":true},{"tag_name":"v2.0.0","draft":true,"prerelease":false}])";
  auto preview=releases::Select(fixture,true),stable=releases::Select(fixture,false);
- assert(preview.ok&&preview.preview&&preview.tag==L"v0.3.10"&&releases::Newer(preview.tag));
+ assert(preview.ok&&preview.preview&&preview.tag==L"v0.10.10"&&releases::Newer(preview.tag));
  assert(stable.ok&&!stable.preview&&stable.tag==L"v0.3.4");
  assert(!releases::Newer(releases::version));
  assert(!releases::Select("<html>",true).ok&&!releases::Select("{}",false).ok);
  assert(releases::Select("[]",true).tag.empty());
- assert(releases::Page(preview.tag)==L"https://github.com/Alexandr-Evil/BattSkyra/releases/tag/v0.3.10");
+ assert(releases::Page(preview.tag)==L"https://github.com/Alexandr-Evil/BattSkyra/releases/tag/v0.10.10");
  assert(releases::Page(L"../other")==L"https://github.com/Alexandr-Evil/BattSkyra/releases");
  puts("Official GitHub project, preview/stable filters, version ordering and drafts passed");
  assert(releases::Newer(L"v0.10.0")&&!releases::Newer(L"0.3.0")&&!releases::Newer(L"0.2.9")&&!releases::Newer(L"1.0.0-beta"));
@@ -45,7 +52,7 @@ int main(int argc,char**argv){
     if(!SearchCities(L"Екатеринбург",L"",2,places,err)){puts("lookup failed");return 2;}
     const auto& p=places.front();printf("City: %.4f %.4f\n",p.latitude,p.longitude);
     assert(p.name==L"Екатеринбург"&&p.latitude>56&&p.latitude<57&&p.longitude>60&&p.longitude<61);
-    config.latitude=p.latitude;config.longitude=p.longitude;
+    config.city=p.name;config.latitude=p.latitude;config.longitude=p.longitude;
     for(int i=0;i<2;i++){
       config.showWeather=true;auto v=test.Poll(config).weather;
       printf("Open-Meteo: valid=%d stale=%d temp=%d icon=%d\n",v.valid,v.stale,v.value,v.icon);

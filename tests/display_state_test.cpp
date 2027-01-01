@@ -16,19 +16,54 @@ void SetColor(COLORREF color) {renderedColor=color;}
 PixelImage RenderStrip(const std::vector<WidgetItem>&,int,bool,COLORREF){return {};}
 bool Reposition() { return false; }
 }
-namespace lockscreen {void Start(HWND,UINT){} void Update(const AppSettings&s,const std::vector<WidgetItem>& items){lockRendered=items;lockColor=appearance::LockscreenColor(s.taskbarColor);} void Stop(){}}
-namespace settingsui {void ReleaseStatus(const std::wstring&,const std::wstring&){} void SetSystemTheme(bool){} void Show(HINSTANCE,HWND,UINT,const std::vector<WidgetItem>&,const std::wstring&){} void Update(const std::vector<WidgetItem>&,const std::wstring&){} void Close(){} bool Translate(MSG*){return false;}}
+namespace lockscreen {int RestoreForUninstall(){return 0;} void Start(HWND,UINT){} void Update(const AppSettings&s,const std::vector<WidgetItem>& items){lockRendered=items;lockColor=appearance::LockscreenColor(s.taskbarColor);} void Stop(){}}
+namespace hsc {Report Poll(const Claims&,HANDLE,HANDLE){return {};}}
+namespace settingsui {void HeadsetStatus(const hsc::Report&){} void ReleaseStatus(const std::wstring&,const std::wstring&){} void SetSystemTheme(bool){} void Show(HINSTANCE,HWND,UINT,const std::vector<WidgetItem>&,const std::wstring&){} void Update(const std::vector<WidgetItem>&,const std::wstring&){} void Close(){} bool Translate(MSG*){return false;}}
 namespace popup {void Show(HINSTANCE,HWND,const std::wstring&,const std::vector<Row>& rows){menuRows=rows;}}
-std::vector<DeviceStatus> PollAllDevices() { return {}; }
+std::vector<DeviceStatus> PollAllDevices(DeviceClaims*) { return {}; }
 void ShutdownDevices() {}
 std::wstring DumpHidCollections() { return {}; }
 
-int main() {
-    environment::Snapshot event;event.location=L"test";event.weather.valid=true;event.weather.precipEpoch=1800;
+// These child windows have a private class/name and never target the installed app.
+static LRESULT CALLBACK TestProc(HWND h,UINT m,WPARAM w,LPARAM l){
+    if(m==WM_DESTROY){PostQuitMessage(0);return 0;}
+    return DefWindowProcW(h,m,w,l);
+}
+static void lifecycle(){
+    wchar_t exe[32768]{};assert(GetModuleFileNameW(nullptr,exe,32768));
+    for(bool timeout:{true,false}){
+        std::wstring id=L"BattSkyTest_"+std::to_wstring(GetCurrentProcessId());
+        std::wstring cmd=L"\""+std::wstring(exe)+L"\" "+id;
+        STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION pi{};
+        assert(CreateProcessW(exe,cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&pi));
+        HWND target=nullptr;for(int i=0;i<500&&!target;i++){Sleep(10);target=FindWindowW(L"BatteryTestWindow",id.c_str());}
+        DWORD idCheck=0;assert(target&&GetWindowThreadProcessId(target,&idCheck)&&idCheck==pi.dwProcessId);
+        assert(CloseAndWait(target,timeout?10:5000)==(timeout?3:0));
+        assert(WaitForSingleObject(pi.hProcess,5000)==WAIT_OBJECT_0);CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+    }
+    puts("Installer quit handshake: delayed process exit and timeout passed");
+}
+int main(int argc,char** argv) {
+    if(argc==2){
+        std::string arg=argv[1];std::wstring id(arg.begin(),arg.end());
+        WNDCLASSW wc{};wc.lpfnWndProc=TestProc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"BatteryTestWindow";
+        assert(RegisterClassW(&wc));assert(CreateWindowW(wc.lpszClassName,id.c_str(),WS_POPUP,0,0,1,1,nullptr,nullptr,wc.hInstance,nullptr));
+        SetTimer(nullptr,0,7000,nullptr);MSG m;while(GetMessageW(&m,nullptr,0,0)>0){if(m.message==WM_TIMER)return 1;DispatchMessageW(&m);}Sleep(350);return 0;
+    }
+    lifecycle();
+    g_config.city=L"Екатеринбург";g_config.latitude=56.85;g_config.longitude=60.61;
+    environment::Snapshot event;event.location=environment::LocationKey(g_config);event.source=g_config.ActiveSource();event.weather.valid=true;event.weather.precipEpoch=1800;
     assert(RainDue(event,900));assert(!RainDue(event,1900));
     event.weather.stale=true;assert(!RainDue(event,900));event.weather.stale=false;
     lastRainLocation=event.location;lastRain=1800;assert(!RainDue(event,900));
-    puts("Precipitation alert timing and duplicate checks passed");
+    lastRainLocation.clear();g_config.city=L"Москва";g_config.latitude=55.75;g_config.longitude=37.62;
+    assert(!SameWeather(event)&&!RainDue(event,900));
+    g_environment=event;g_useWidget=true;UpdateWidget();assert(!g_environment.weather.valid&&rendered.back().text==L"—");
+    auto* late=new environment::Snapshot(event);late->location=environment::LocationKey(g_config);
+    WndProc(nullptr,WM_ENV,weatherGeneration+1,reinterpret_cast<LPARAM>(late));assert(!g_environment.weather.valid);
+    assert(LowColorThreshold()==15);g_config.warningPercent=30;assert(LowColorThreshold()==30);
+    g_config.warningPercent=0;assert(LowColorThreshold()==15);g_config.warningPercent=15;
+    puts("Stale city results, generations, warning colors and precipitation checks passed");
     TrayEntry sample;sample.st.connected=true;sample.st.percent=15;
     assert(NeedsWarning(sample,15));sample.lowWarned=true;assert(!NeedsWarning(sample,15));
     sample.st.percent=16;assert(!NeedsWarning(sample,15)&&sample.lowWarned);
@@ -118,5 +153,21 @@ int main() {
     assert(g_entries.size() == 1 && rendered.size() == 1 && rendered[0].percent == 88);
     assert(g_entries.at(mouse.key).uid == receiverUid);
     assert(StatusText(g_entries.at(mouse.key)) == L"88%");
+    DeviceStatus extra;extra.key=L"hsc:1234:AB01";extra.kind=DeviceKind::Headset;extra.percent=42;
+    std::vector<DeviceStatus> separate{extra};OnResults(separate,true);
+    assert(g_entries.size()==2);OnResults(results);assert(g_entries.size()==2);
+    separate.clear();OnResults(separate,true);assert(g_entries.size()==1&&g_entries.count(mouse.key));
+    puts("Separate helper results do not displace native devices");
+    g_entries.clear();g_config.showBattery=false;g_config.showWeather=false;
+    WNDCLASSW wc{};wc.hInstance=GetModuleHandleW(nullptr);wc.lpfnWndProc=WndProc;wc.lpszClassName=L"RCQuitWindow";
+    assert(RegisterClassW(&wc));g_stopEvt=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+    g_hwnd=CreateWindowW(wc.lpszClassName,L"",WS_POPUP,0,0,1,1,nullptr,nullptr,wc.hInstance,nullptr);
+    assert(g_hwnd&&g_stopEvt);
+    environment::NetworkJob(true);SendMessageW(g_hwnd,WM_CLOSE,0,0);
+    assert(closing&&environment::Stopping()&&WaitForSingleObject(g_stopEvt,0)==WAIT_OBJECT_0);
+    SendMessageW(g_hwnd,WM_TIMER,TIMER_DRAIN,0);assert(IsWindow(g_hwnd));
+    environment::NetworkJob(false);
+    for(int n=0;n<100&&IsWindow(g_hwnd);n++){Sleep(10);SendMessageW(g_hwnd,WM_TIMER,TIMER_DRAIN,0);}
+    assert(!IsWindow(g_hwnd));CloseHandle(g_stopEvt);puts("Nonblocking shutdown with pending network worker passed");
     puts("Display state passed: cached level stays normal, explicit sleep dims, refresh recovers, expired entries disappear.");
 }

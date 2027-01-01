@@ -1,4 +1,5 @@
 #include "widget.h"
+#include "layout_bounds.h"
 
 #include <commctrl.h>
 #include <algorithm>
@@ -269,6 +270,19 @@ void Paint() {
     int H = bar.bottom - bar.top;
     int W = 0;
     auto pieces = Layout(W,g_items,Dpi(),g_light,g_color);
+    // Keep the strip inside the taskbar. Show the remainder in the hover card.
+    int maxWidth=std::max(1L,(bar.right-bar.left)*2/3);
+    if(W>maxWidth){
+        auto shortList=g_items;
+        do{
+            auto it=std::find_if(shortList.rbegin(),shortList.rend(),[](const auto& v){return v.type==WidgetType::Battery;});
+            if(it==shortList.rend())break;
+            shortList.erase(std::next(it).base());
+            auto copy=shortList;WidgetItem count;count.type=WidgetType::Date;
+            count.text=L"+"+std::to_wstring(g_items.size()-shortList.size());copy.push_back(count);
+            pieces=Layout(W,copy,Dpi(),g_light,g_color);
+        }while(W>maxWidth);
+    }
     if (W <= 0 || H <= 0) return;
     Canvas cv(W, H);
 
@@ -462,10 +476,11 @@ constexpr UINT_PTR kFadeTimer=104;
 int opacity=0,fadeTarget=0,fadeFrom=0;
 ULONGLONG fadeStart=0;
 int cardTransparency=14;
+int cardDpi=0;
 bool RenderCard(){
     HIGHCONTRASTW hc{sizeof(hc)};
     bool contrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON);
-    return card.Render(Dpi(),g_light,contrast?0:cardTransparency);
+    return card.Render(cardDpi?cardDpi:Dpi(),g_light,contrast?0:cardTransparency);
 }
 bool ApplyCardAlpha(HWND h,POINT* pos=nullptr){
     if(!card.dc)return false;
@@ -497,9 +512,16 @@ void ShowCard(){
     if(!g_tip||!g_hover||CardHeight()==24){HideCard();return;}
     RECT anchor,bar;GetWindowRect(g_wnd,&anchor);GetWindowRect(g_taskbar,&bar);
     MONITORINFO mi{sizeof(mi)};if(!GetMonitorInfoW(MonitorFromWindow(g_wnd,MONITOR_DEFAULTTONEAREST),&mi))return;
-    auto area=mi.rcMonitor;int width=Px(320),height=Px(CardHeight()),gap=Px(8);
+    RECT area=mi.rcWork;int gap=Px(8);
+    int top=area.top+gap,bottom=area.bottom-gap;
+    int above=std::min<int>(bottom,bar.top-gap)-top;
+    int below=bottom-std::max<int>(top,bar.bottom+gap);
+    int available=std::max(above,below);
+    if(available<100||area.right-area.left<2*gap+100){HideCard();return;}
+    cardDpi=bounds::CardDpi(Dpi(),area.right-area.left-2*gap,available,CardHeight());
+    int width=MulDiv(320,cardDpi,96),height=MulDiv(CardHeight(),cardDpi,96);
     int x=std::max<int>(area.left+gap,std::min<int>(anchor.right-width,area.right-width-gap));
-    int y=bar.top-height-gap;if(y<area.top)y=bar.bottom+gap;
+    int y=above>=below?top+above-height:bottom-below;
     POINT pos{x,y};
     if(!RenderCard()||!ApplyCardAlpha(g_tip,&pos)){HideCard();return;}
     SetWindowPos(g_tip,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
@@ -603,7 +625,7 @@ void Destroy() {
         PostMessageW(g_taskbar, WM_SIZE, SIZE_RESTORED, MAKELPARAM(r.right, r.bottom));
     }
     g_rebar = nullptr;
-    card.Reset();
+    cardDpi=0;card.Reset();
     if (g_tip) { DestroyWindow(g_tip); g_tip = nullptr; }
     if (g_wnd) { DestroyWindow(g_wnd); g_wnd = nullptr; }
     g_taskbar = nullptr;
@@ -628,7 +650,7 @@ void SetLightTheme(bool light) {
 
 bool Reposition() {
     if (!Alive()) return false;
-    if (Dpi() != g_lastDpi) { g_lastDpi = Dpi(); Paint(); }
+    if (Dpi() != g_lastDpi) { g_lastDpi = Dpi(); Paint(); if(g_hover&&fadeTarget)ShowCard(); }
     HWND tray = FindWindowExW(g_taskbar, nullptr, L"TrayNotifyWnd", nullptr);
     if (!tray) return true;
     RECT tr, bar;
@@ -636,7 +658,7 @@ bool Reposition() {
     GetWindowRect(g_taskbar, &bar);
     POINT p{ tr.left, bar.top };
     ScreenToClient(g_taskbar, &p);
-    int left = p.x - g_size.cx - Px(2);
+    int left = std::max<int>(0,p.x - g_size.cx - Px(2));
 
     // Windows 10: Explorer re-expands the task buttons on its own layout passes; narrow them again.
     if (g_rebar && IsWindow(g_rebar)) {

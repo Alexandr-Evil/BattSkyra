@@ -10,7 +10,7 @@ bool SystemPlace(environment::Place& out,std::wstring& error,bool requestPermiss
  if(SUCCEEDED(hr)){
   IID type=__uuidof(ILatLongReport);if(requestPermission)hr=api->RequestPermissions(nullptr,&type,1,FALSE);
   auto until=GetTickCount64()+15000;
-  while(SUCCEEDED(hr)&&GetTickCount64()<until){
+  while(!environment::Stopping()&&SUCCEEDED(hr)&&GetTickCount64()<until){
    ILocationReport* report=nullptr;hr=api->GetReport(type,&report);
    if(SUCCEEDED(hr)){
     ILatLongReport* position=nullptr;hr=report->QueryInterface(type,(void**)&position);report->Release();
@@ -36,7 +36,16 @@ std::shared_ptr<Job> Start(const std::wstring& query,bool system,const std::wstr
  auto job=std::make_shared<Job>();job->query=query;job->system=system;job->apiKey=apiKey;job->provider=provider;
  // The job owns its result; closing the settings window never leaves a posted
  // pointer behind or blocks the UI on a network/location request.
- std::thread([job]{if(job->system){environment::Place place;if(SystemPlace(place,job->error,true))job->places.push_back(std::move(place));}else environment::SearchCities(job->query,job->apiKey,job->provider,job->places,job->error);job->done.store(true,std::memory_order_release);}).detach();
+ environment::NetworkJob(true);
+ try{
+    std::thread([job]{
+        try{
+            if(job->system){environment::Place place;if(SystemPlace(place,job->error,true))job->places.push_back(std::move(place));}
+            else environment::SearchCities(job->query,job->apiKey,job->provider,job->places,job->error);
+        }catch(...){job->error=L"Ошибка поиска города";}
+        job->done.store(true,std::memory_order_release);environment::NetworkJob(false);
+    }).detach();
+ }catch(...){environment::NetworkJob(false);job->error=L"Ошибка поиска города";job->done=true;}
  return job;
 }
 }
