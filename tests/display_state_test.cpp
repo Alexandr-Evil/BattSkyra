@@ -11,6 +11,7 @@ void Destroy() {}
 bool Alive() { return false; }
 void SetItems(const std::vector<WidgetItem>& items, const std::wstring&) { rendered = items; }
 void SetLightTheme(bool) {}
+void SetCardTransparency(int){}
 void SetColor(COLORREF color) {renderedColor=color;}
 PixelImage RenderStrip(const std::vector<WidgetItem>&,int,bool,COLORREF){return {};}
 bool Reposition() { return false; }
@@ -103,7 +104,15 @@ int main() {
     results = {mouse}; OnResults(results);
     assert(g_entries.size() == 1 && rendered.size() == 1 && rendered[0].percent == 87);
     assert(g_entries.at(mouse.key).uid == receiverUid);
-    assert(StatusText(g_entries.at(mouse.key)) == L"87%, charging");
+    i18n::Configure(L"en");UpdateWidget();
+    assert(rendered[0].subtitle==L"87%, charging");
+    mouse.percent=95;results={mouse};
+    i18n::Configure(L"ru");OnResults(results);
+    assert(rendered[0].subtitle==L"95%, заряжается");
+    i18n::Configure(L"system");UpdateWidget();
+    if(i18n::Code()==L"ru")assert(rendered[0].subtitle==L"95%, заряжается");
+    printf("Charging card RU/EN passed; system locale: %ls\n",i18n::Code().c_str());
+    i18n::Configure(L"en");
     mouse.percent = 88; mouse.charging = false; mouse.via = L"2.4 GHz receiver";
     results = {mouse}; OnResults(results);
     assert(g_entries.size() == 1 && rendered.size() == 1 && rendered[0].percent == 88);

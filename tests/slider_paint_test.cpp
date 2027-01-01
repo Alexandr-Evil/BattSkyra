@@ -46,7 +46,20 @@ int main(){
  {Graphics g(b.dc);StripPreview(g,b.dc);}GdiFlush();
  assert(memcmp(a.pixels,b.pixels,(size_t)pw*ph*4)!=0);click(SHOW_WEATHER);
  puts("Live strip updates and precipitation switch passed");
- for(int id:{BATTERY,LOCK_SCALE}){
+ HWND maxLabel=GetDlgItem(parent,702);
+ RECT valueRect{},maxRect{};
+ assert(maxLabel&&GetWindowRect(maxLabel,&maxRect)&&GetWindowRect(GetDlgItem(parent,701),&valueRect));
+ assert((GetWindowLongPtrW(maxLabel,GWL_STYLE)&SS_TYPEMASK)==SS_RIGHT);
+ assert(maxRect.right==valueRect.right);
+ puts("Battery endpoint right-aligned with current value");
+ HWND transparency=GetDlgItem(parent,CARD_ALPHA);
+ assert(transparency&&Text(CARD_PERCENT)==L"14%");
+ for(int level:{0,35,70,14}){
+    SendMessageW(transparency,TBM_SETPOS,TRUE,level);
+    SendMessageW(parent,WM_HSCROLL,TB_THUMBTRACK,(LPARAM)transparency);
+    assert(draft.cardTransparency==level&&Text(CARD_PERCENT)==std::to_wstring(level)+L"%");
+ }
+ for(int id:{BATTERY,LOCK_SCALE,CARD_ALPHA}){
   HWND slider=GetDlgItem(parent,id);RECT r;GetClientRect(slider,&r);Surface swept(r.right,r.bottom),fresh(r.right,r.bottom);
   int low=(int)SendMessageW(slider,TBM_GETRANGEMIN,0,0),high=(int)SendMessageW(slider,TBM_GETRANGEMAX,0,0);
   for(int sweep=0;sweep<3;++sweep){for(int pos=low;pos<=high;pos+=2){SendMessageW(slider,TBM_SETPOS,FALSE,pos);PaintSlider(slider,swept.dc);}for(int pos=high;pos>=low;pos-=3){SendMessageW(slider,TBM_SETPOS,FALSE,pos);PaintSlider(slider,swept.dc);}}
@@ -60,5 +73,5 @@ int main(){
  for(const auto&language:i18n::Languages()){ChangeLanguage(language.code);assert(i18n::Code()==i18n::Resolve(language.code));assert(Text(CITY)==L"Paris");assert(Text(WEATHERAPI_KEY)==L"unsaved-test-key");assert(SendDlgItemMessageW(parent,BATTERY,TBM_GETPOS,0,0)==37);assert(!Checked(SHOW_WEATHER));assert(page==3);for(auto&control:controls){RECT bounds;GetWindowRect(control.h,&bounds);MapWindowPoints(nullptr,parent,(POINT*)&bounds,2);assert(bounds.left>=0&&bounds.right<=MulDiv(822,GetDpiForWindow(parent),96)+1);} }
  i18n::Configure(L"en");
  DestroyWindow(owner);
- DestroyWindow(parent);Gdiplus::GdiplusShutdown(token);puts("Both sliders repaint cleanly after repeated sweeps; no residual thumb pixels. Date toggle saves and notifies immediately.");
+ DestroyWindow(parent);Gdiplus::GdiplusShutdown(token);puts("All three sliders repaint cleanly after repeated sweeps; no residual thumb pixels. Date toggle saves and notifies immediately.");
 }

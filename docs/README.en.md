@@ -6,13 +6,13 @@ Battery levels and local weather next to the Windows clock. Hover for a six-hour
 
 ![Example hover card with sample data](card-dark144.png)
 
-[Latest release](https://github.com/Alexandr-Evil/BattSkyra/releases/latest) · [Report an issue](https://github.com/Alexandr-Evil/BattSkyra/issues/new/choose)
+[0.3.1 pre-release](https://github.com/Alexandr-Evil/BattSkyra/releases/tag/v0.3.1) · [Report an issue](https://github.com/Alexandr-Evil/BattSkyra/issues/new/choose)
 
 ## Quick start
 
 1. Open **Releases → Assets**. Run the Setup executable or extract the Windows x64 ZIP and launch **BattSkyra.exe**. GitHub's source archives do not contain the executable.
 2. Select your city under **Settings → City and services**. Weather uses Open-Meteo by default. Optional WeatherAPI.com and AccuWeather sources require personal keys. New labels may still appear in Russian.
-3. Adjust the low-battery threshold and weather display under **Widgets**. Review **Lock screen**: the overlay is enabled by default and may change the background.
+3. Adjust the tooltip transparency (0–70%), low-battery threshold and weather display under **Widgets**. Review **Lock screen**: the overlay is enabled by default and may change the background.
 
 Both packages store settings in the Windows user profile. City searches go to Open-Meteo; weather requests send coordinates to the selected provider. GitHub release checks are optional, configured by entering **Alexandr-Evil/BattSkyra**. No update is installed automatically. Hardware coverage varies by receiver and firmware. HeadsetControl is not bundled.
 

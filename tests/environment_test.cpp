@@ -7,6 +7,9 @@ int main(int argc,char**argv){
  using namespace environment;
  if(argc>1&&std::string(argv[1])=="--live-weather"){auto s=settings::Load();s.showWeather=true;Client client;auto r=client.Poll(s);printf("Weather: valid=%d, stale=%d, temperature_C=%d, icon=%d\n",r.weather.valid,r.weather.stale,r.weather.value,r.weather.icon);return r.weather.valid?0:1;}
  AppSettings config;Client test;
+ {AppSettings s;std::wstring error;for(int n:{-1,0,14,70,71}){
+    s.cardTransparency=n;assert(settings::Validate(s,error)==(n>=0&&n<=70));
+ }}
  assert(config.ActiveSource()==2&&!config.enableWeatherApi&&!config.enableAccu);
  config.weatherApiKey=L"dummy";config.accuweatherKey=L"dummy";
  config.weatherSource=0;assert(config.ActiveSource()==2);config.enableWeatherApi=true;assert(config.ActiveSource()==0);

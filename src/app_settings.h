@@ -5,6 +5,7 @@
 struct AppSettings {
     std::wstring language=L"system";
     int batteryMinutes=1;
+    int cardTransparency=14; // percent transparent; ~220/255 opacity
     int warningPercent=15; // 0 disables low battery notifications
     static constexpr int WeatherApi=0, Accu=1, OpenMeteo=2;
     int weatherSource=OpenMeteo;

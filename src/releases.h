@@ -2,7 +2,7 @@
 #include <array>
 #include <string>
 namespace releases {
-inline constexpr wchar_t version[]=L"0.3.0";
+inline constexpr wchar_t version[]=L"0.3.1";
 inline bool Valid(const std::wstring& repo){
     auto slash=repo.find(L'/');
     if(slash==0||slash>39||slash+1>=repo.size()||repo.size()-slash>101)return false;

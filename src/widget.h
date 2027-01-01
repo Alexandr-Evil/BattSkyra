@@ -26,6 +26,7 @@ struct WidgetItem {
 struct PixelImage { int width=0,height=0; std::vector<DWORD> pixels; };
 namespace widget {
 PixelImage RenderStrip(const std::vector<WidgetItem>& items,int dpi,bool light,COLORREF color=CLR_INVALID);
+void SetCardTransparency(int percent);
 void SetColor(COLORREF color);
 // Creates the widget on the primary taskbar. Clicks are reported by posting `clickMsg` to `notifyWnd`.
 bool Create(HINSTANCE inst, HWND notifyWnd, UINT clickMsg, bool lightTheme);

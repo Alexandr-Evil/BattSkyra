@@ -15,7 +15,7 @@ std::wstring Wide(const std::string& s){if(s.empty())return {};int n=MultiByteTo
 struct Handle {HINTERNET p;~Handle(){if(p)WinHttpCloseHandle(p);}};
 struct Response {DWORD status=0;std::string body;};
 Response Get(const wchar_t* host,const std::wstring& path) {
-    Response r;Handle session{WinHttpOpen(L"BattSkyra/0.3.0",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)};
+    Response r;Handle session{WinHttpOpen(L"BattSkyra/0.3.1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)};
     if(!session.p)return r;WinHttpSetTimeouts(session.p,4000,4000,6000,6000);
     Handle connection{WinHttpConnect(session.p,host,INTERNET_DEFAULT_HTTPS_PORT,0)};if(!connection.p)return r;
     Handle request{WinHttpOpenRequest(connection.p,L"GET",path.c_str(),nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE)};if(!request.p)return r;

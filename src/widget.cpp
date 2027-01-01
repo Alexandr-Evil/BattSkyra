@@ -386,9 +386,15 @@ void DrawCard(HDC dc,int dpi,bool light){
     }
     for(const auto& it:g_items)if(it.type==WidgetType::Battery){
         if(divider){MoveToEx(dc,px(18),px(y+9),nullptr);LineTo(dc,px(302),px(y+9));y+=18;divider=false;}
-        text(std::wstring(1,Glyph(it.kind,it.bluetooth)),16,y,38,32,icons,muted,DT_CENTER);
-        text(it.title,46,y,198,32,normal,ink);
-        text(it.subtitle,200,y,302,32,bold,it.dim?muted:ink,DT_RIGHT);y+=32;
+        // Centre the device glyph between the top of the label and the bottom of the bar.
+        const int iconY=y+(it.percent>=0?8:0);
+        text(std::wstring(1,Glyph(it.kind,it.bluetooth)),16,iconY,38,32,icons,muted,DT_CENTER);
+        SIZE statusSize{};
+        SelectObject(dc,bold);
+        GetTextExtentPoint32W(dc,it.subtitle.c_str(),(int)it.subtitle.size(),&statusSize);
+        const int split=302-std::clamp(MulDiv(statusSize.cx,96,dpi)+4,52,152);
+        text(it.title,46,y,split-8,32,normal,ink);
+        text(it.subtitle,split,y,302,32,bold,it.dim?muted:ink,DT_RIGHT);y+=32;
         if(it.percent>=0){
             auto bar=[&](int level,COLORREF color){
                 RECT rc{px(46),px(y),px(46)+MulDiv(px(256),level,100),px(y+4)};
@@ -432,10 +438,17 @@ void MakeBackdrop(HINSTANCE inst,HWND owner){
 constexpr UINT_PTR kFadeTimer=104;
 int opacity=0,fadeTarget=0,fadeFrom=0;
 ULONGLONG fadeStart=0;
+int cardTransparency=14;
+void ApplyCardAlpha(HWND h){
+    HIGHCONTRASTW hc{sizeof(hc)};
+    bool contrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON);
+    int alpha=contrast?opacity:MulDiv(opacity,100-cardTransparency,100);
+    SetLayeredWindowAttributes(h,0,(BYTE)alpha,LWA_ALPHA);
+}
 void FadeStep(HWND h){
     double t=std::min(1.,(GetTickCount64()-fadeStart)/(fadeTarget?155.:110.));
     opacity=(int)std::round(fadeFrom+(fadeTarget-fadeFrom)*t*(2-t));
-    SetLayeredWindowAttributes(h,0,(BYTE)(backdrop?opacity*220/255:opacity),LWA_ALPHA);
+    ApplyCardAlpha(h);
     if(backdrop&&opacity<100)ShowWindow(backdrop,SW_HIDE);
     if(backdrop&&opacity>=100&&!IsWindowVisible(backdrop)){
         RECT rc;GetWindowRect(h,&rc);
@@ -513,6 +526,10 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }  // namespace
 
 namespace widget {
+void SetCardTransparency(int percent){
+    cardTransparency=std::clamp(percent,0,70);
+    if(g_tip)ApplyCardAlpha(g_tip);
+}
 void SetColor(COLORREF c){g_color=c;Paint();}
 PixelImage RenderStrip(const std::vector<WidgetItem>& items,int dpi,bool light,COLORREF color){
     int w=0;auto pieces=Layout(w,items,dpi,light,color);int h=MulDiv(32,dpi,96);for(const auto&p:pieces)h=std::max(h,p.m.h+4);
