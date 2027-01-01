@@ -1,10 +1,10 @@
 ﻿; Inno Setup script for BattSkyra (https://jrsoftware.org/isinfo.php).
 ; Per-user install by default: no administrator rights needed, installs to %LOCALAPPDATA%\Programs.
 ; Setup also offers "Install for all users" (Program Files, needs administrator rights).
-; Build with installer\build-installer.ps1 (or: ISCC /DAppVersion=0.3.1 installer\BattSkyra.iss).
+; Build with installer\build-installer.ps1 (or: ISCC /DAppVersion=0.3.2 installer\BattSkyra.iss).
 
 #ifndef AppVersion
-  #define AppVersion "0.3.1"
+  #define AppVersion "0.3.2"
 #endif
 #define Root ".."
 

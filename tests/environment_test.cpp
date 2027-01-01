@@ -15,13 +15,27 @@ int main(int argc,char**argv){
  config.weatherSource=0;assert(config.ActiveSource()==2);config.enableWeatherApi=true;assert(config.ActiveSource()==0);
  config.weatherSource=1;assert(config.ActiveSource()==2);config.enableAccu=true;assert(config.ActiveSource()==1);
  config.enableWeatherApi=config.enableAccu=false;assert(config.ActiveSource()==2);
- assert(releases::Valid(L"owner/example-project"));
- assert(!releases::Valid(L"owner/..")&&!releases::Valid(L"owner/name?other")&&!releases::Valid(L"https://example.org"));
+ assert(config.autoUpdates&&config.includePreviews);
+ if(argc>1&&std::string(argv[1])=="--github"){
+    auto remote=releases::Check(true);
+    printf("GitHub: ok=%d highest=%ls prerelease=%d newer=%d\n",remote.ok,remote.tag.c_str(),remote.preview,releases::Newer(remote.tag));
+    return remote.ok?0:1;
+ }
+ auto fixture=R"([{"tag_name":"v0.3.10","draft":false,"prerelease":true},{"tag_name":"v0.3.4","draft":false,"prerelease":false},{"tag_name":"v0.3.9","draft":false,"prerelease":true},{"tag_name":"v2.0.0","draft":true,"prerelease":false}])";
+ auto preview=releases::Select(fixture,true),stable=releases::Select(fixture,false);
+ assert(preview.ok&&preview.preview&&preview.tag==L"v0.3.10"&&releases::Newer(preview.tag));
+ assert(stable.ok&&!stable.preview&&stable.tag==L"v0.3.4");
+ assert(!releases::Newer(releases::version));
+ assert(!releases::Select("<html>",true).ok&&!releases::Select("{}",false).ok);
+ assert(releases::Select("[]",true).tag.empty());
+ assert(releases::Page(preview.tag)==L"https://github.com/Alexandr-Evil/BattSkyra/releases/tag/v0.3.10");
+ assert(releases::Page(L"../other")==L"https://github.com/Alexandr-Evil/BattSkyra/releases");
+ puts("Official GitHub project, preview/stable filters, version ordering and drafts passed");
  assert(releases::Newer(L"v0.10.0")&&!releases::Newer(L"0.3.0")&&!releases::Newer(L"0.2.9")&&!releases::Newer(L"1.0.0-beta"));
  Reading r;
  assert(ParseOpenMeteo(R"({"utc_offset_seconds":18000,"current":{"temperature_2m":-5,"is_day":1,"weather_code":3,"time":1700000000},"minutely_15":{"time":[1700000900,1700001800],"precipitation":[0,0.2],"weather_code":[3,71]}})",r));
  assert(r.precipEpoch==1700001800&&r.precipLabel==L"Снег"&&r.precipTime==L"03:43");
- puts("Repository validation, version and snow forecast passed");
+ puts("Version and snow forecast passed");
  assert(ParseOpenMeteo(R"({"utc_offset_seconds":18000,"current":{"temperature_2m":-17.9,"is_day":1,"weather_code":73,"time":1700000000}})",r));
  assert(r.value==-18&&r.icon==22&&r.stale&&r.observed==L"15.11.2023 03:13");
  assert(!ParseOpenMeteo("{}",r)&&r.value==-18);

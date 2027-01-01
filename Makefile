@@ -61,6 +61,8 @@ test: build/app_res.o
 
 .PHONY: smoke
 smoke: BattSkyra.exe
+	$(CXX) $(CXXFLAGS) -DUNICODE tests/widget_preview.cpp build/i18n.o build/app_res.o -o build/card_preview.exe $(LIBS)
+	./build/card_preview.exe
 	$(CXX) $(CXXFLAGS) tests/environment_test.cpp build/environment.o build/app_settings.o build/i18n.o build/app_res.o -o build/environment_test.exe $(LIBS)
 	./build/environment_test.exe
 	$(CXX) $(CXXFLAGS) -DUNICODE tests/display_state_test.cpp build/environment.o build/app_settings.o build/i18n.o build/app_res.o -Wl,--gc-sections -o build/display_state_test.exe $(LIBS)

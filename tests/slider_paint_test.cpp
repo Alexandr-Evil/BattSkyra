@@ -38,7 +38,12 @@ int main(){
  click(ENABLE_API);assert(Text(WEATHERAPI_KEY)==L"dummy");click(ENABLE_API);Page(0);
  puts("Optional provider toggles passed");
  assert(Checked(RAIN_ALERTS));click(RAIN_ALERTS);assert(!Checked(RAIN_ALERTS));
- assert(GetDlgItem(parent,RELEASE_REPO)&&Text(RELEASE_REPO).empty());
+ Page(3);assert(Checked(AUTO_UPDATES)&&Checked(PREVIEW_UPDATES));
+ settingsui::ReleaseStatus(L"GitHub: v0.3.3",L"v0.3.3");assert(Text(UPDATE_STATUS)==L"GitHub: v0.3.3");
+ click(AUTO_UPDATES);assert(!Checked(AUTO_UPDATES)&&!IsWindowEnabled(GetDlgItem(parent,PREVIEW_UPDATES)));
+ click(AUTO_UPDATES);assert(IsWindowEnabled(GetDlgItem(parent,PREVIEW_UPDATES)));
+ click(PREVIEW_UPDATES);assert(!Checked(PREVIEW_UPDATES));click(PREVIEW_UPDATES);Page(0);
+ puts("Automatic release settings and status passed");
  WidgetItem device,weather;device.percent=20;device.kind=DeviceKind::Mouse;
  weather.type=WidgetType::Weather;weather.condition=33;weather.text=L"-19°C";previewItems={device,weather};
  int pw=P(822),ph=P(90);Surface a(pw,ph),b(pw,ph);
@@ -46,6 +51,15 @@ int main(){
  {Graphics g(b.dc);StripPreview(g,b.dc);}GdiFlush();
  assert(memcmp(a.pixels,b.pixels,(size_t)pw*ph*4)!=0);click(SHOW_WEATHER);
  puts("Live strip updates and precipitation switch passed");
+ std::vector<RECT> widgetBounds;
+ for(const auto& c:controls)if(c.page==0){
+    RECT box,overlap;assert(GetWindowRect(c.h,&box));
+    MapWindowPoints(nullptr,parent,(POINT*)&box,2);
+    assert(box.left>=P(216)&&box.right<=P(798)+1&&box.top>=P(100)&&box.bottom<=P(598)+1);
+    for(auto prev:widgetBounds)assert(!IntersectRect(&overlap,&box,&prev));
+    widgetBounds.push_back(box);
+ }
+ puts("Widget controls fit inside cards without overlap");
  HWND maxLabel=GetDlgItem(parent,702);
  RECT valueRect{},maxRect{};
  assert(maxLabel&&GetWindowRect(maxLabel,&maxRect)&&GetWindowRect(GetDlgItem(parent,701),&valueRect));

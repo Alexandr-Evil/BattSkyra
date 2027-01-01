@@ -16,7 +16,7 @@ struct AppSettings {
         return OpenMeteo;
     }
     bool precipitationAlerts=true;
-    std::wstring releaseRepo;
+    bool autoUpdates=true,includePreviews=true;
     int weatherMinutes=30;
     bool showBattery=true,showWeather=true;
     bool showDate=false;

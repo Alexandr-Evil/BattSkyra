@@ -21,7 +21,7 @@ using namespace Gdiplus;
 HWND window=nullptr,owner=nullptr,preview=nullptr;HINSTANCE instance;UINT applied;
 HFONT font=nullptr,smallFont=nullptr,titleFont=nullptr,semibold=nullptr;AppSettings draft;
 std::vector<WidgetItem> previewItems;std::wstring currentStatus;int page=0;
-enum {CITY=201,LAT,LON,BATTERY,LOCK_SCALE,SHOW_BATTERY,SHOW_WEATHER,LOCK_ON,WEATHERAPI_KEY,ACCU_KEY,WEATHERAPI_LINK,ACCU_LINK,TASK_COLOR,LOCK_COLOR,RESET_SIZE,SAVE,CANCEL,NAV_GENERAL,NAV_LOCK,NAV_SERVICES,NAV_ABOUT,TASK_AUTO,LOCK_AUTO,WEATHER_SOURCE,TASK_PICK,LOCK_PICK,WEATHER_OPEN,WEATHER_ACCU,WEATHER_INTERVAL,WEATHER_5,WEATHER_15,WEATHER_30,WEATHER_60,SHOW_DATE,AUTOSTART,LOCATION_MODE,LOCATION_FIND,LOCATION_MANUAL,LOCATION_AUTO,LOCATION_STATUS,LANGUAGE,GITHUB_LINK,UPSTREAM_LINK,THEME_MODE,THEME_SYSTEM,THEME_LIGHT,THEME_DARK,METEO_SOURCE,ENABLE_API,ENABLE_ACCU,WARN_LEVEL,RAIN_ALERTS,RELEASE_REPO,CARD_ALPHA,CARD_PERCENT,WARN_FIRST=410};
+enum {CITY=201,LAT,LON,BATTERY,LOCK_SCALE,SHOW_BATTERY,SHOW_WEATHER,LOCK_ON,WEATHERAPI_KEY,ACCU_KEY,WEATHERAPI_LINK,ACCU_LINK,TASK_COLOR,LOCK_COLOR,RESET_SIZE,SAVE,CANCEL,NAV_GENERAL,NAV_LOCK,NAV_SERVICES,NAV_ABOUT,TASK_AUTO,LOCK_AUTO,WEATHER_SOURCE,TASK_PICK,LOCK_PICK,WEATHER_OPEN,WEATHER_ACCU,WEATHER_INTERVAL,WEATHER_5,WEATHER_15,WEATHER_30,WEATHER_60,SHOW_DATE,AUTOSTART,LOCATION_MODE,LOCATION_FIND,LOCATION_MANUAL,LOCATION_AUTO,LOCATION_STATUS,LANGUAGE,GITHUB_LINK,UPSTREAM_LINK,THEME_MODE,THEME_SYSTEM,THEME_LIGHT,THEME_DARK,METEO_SOURCE,ENABLE_API,ENABLE_ACCU,WARN_LEVEL,RAIN_ALERTS,AUTO_UPDATES,PREVIEW_UPDATES,UPDATE_STATUS,RELEASE_PAGE,CARD_ALPHA,CARD_PERCENT,WARN_FIRST=410};
 constexpr int LANGUAGE_FIRST=600;
 constexpr UINT_PTR LOCATION_TIMER=91;constexpr int LOCATION_FIRST=500;
 std::shared_ptr<location::Job> locationJob;std::vector<environment::Place> cityMatches;std::wstring resolvedCity;bool locationReady=true,pendingSave=false;
@@ -71,13 +71,21 @@ void TextAt(HDC dc,const std::wstring&t,int x,int y,int w,int h,HFONT f,COLORREF
 HWND Add(const wchar_t*cls,const wchar_t*text,DWORD style,int id,int x,int y,int w,int h,int tab,bool surface=true){if(wcscmp(cls,L"STATIC")==0){style|=SS_NOPREFIX;if(h<=26)style|=SS_CENTERIMAGE;}auto translated=wcscmp(cls,L"EDIT")==0?std::wstring(text):i18n::T(text);DWORD ex=i18n::RTL()&&id!=WEATHERAPI_KEY&&id!=ACCU_KEY?WS_EX_RTLREADING:0;if(i18n::RTL()&&wcscmp(cls,L"STATIC")==0)style|=SS_RIGHT;if(i18n::RTL()&&id==CITY)style|=ES_RIGHT;HWND c=CreateWindowExW(ex,cls,translated.c_str(),WS_CHILD|WS_VISIBLE|style,P(X(x,w)),P(y),P(w),P(h),window,(HMENU)(INT_PTR)id,instance,nullptr);SendMessageW(c,WM_SETFONT,(WPARAM)font,TRUE);controls.push_back({c,tab,surface});if(wcscmp(cls,TRACKBAR_CLASSW)==0)SetWindowSubclass(c,SliderProc,1,0);return c;}
 HWND Label(const wchar_t*text,int x,int y,int w,int tab,bool secondary=false,int h=24,bool surface=true){HWND c=Add(L"STATIC",text,0,0,x,y,w,h,tab,surface);if(secondary)SendMessageW(c,WM_SETFONT,(WPARAM)smallFont,TRUE);SetWindowLongPtrW(c,GWLP_USERDATA,secondary);return c;}
 HWND Button(int id,const wchar_t*text,int x,int y,int w,int tab){return Add(L"BUTTON",text,BS_OWNERDRAW|WS_TABSTOP,id,x,y,w,30,tab,false);}
-void Palette(bool lock,int y,int tab){int first=lock?LOCK_SWATCH:TASK_SWATCH;for(int i=0;i<6;++i)Add(L"BUTTON",presetNames[i],BS_OWNERDRAW|WS_TABSTOP,first+i,236+i*40,y,28,28,tab);Add(L"BUTTON",L"Другой цвет",BS_OWNERDRAW|WS_TABSTOP,lock?LOCK_COLOR:TASK_COLOR,500,y-1,30,30,tab);Add(L"BUTTON",L"Пипетка",BS_OWNERDRAW|WS_TABSTOP,lock?LOCK_PICK:TASK_PICK,548,y-1,30,30,tab);}
+void Palette(bool lock,int y,int tab){int first=lock?LOCK_SWATCH:TASK_SWATCH;for(int i=0;i<6;++i)Add(L"BUTTON",presetNames[i],BS_OWNERDRAW|WS_TABSTOP,first+i,lock?236+i*40:418+i*34,y,28,28,tab);Add(L"BUTTON",L"Другой цвет",BS_OWNERDRAW|WS_TABSTOP,lock?LOCK_COLOR:TASK_COLOR,lock?500:628,y-1,30,30,tab);Add(L"BUTTON",L"Пипетка",BS_OWNERDRAW|WS_TABSTOP,lock?LOCK_PICK:TASK_PICK,lock?548:664,y-1,30,30,tab);}
 void Toggle(int id,const wchar_t*text,bool value,int y,int tab){checks[id]=value;Label(text,232,y,420,tab);Add(L"BUTTON",text,BS_OWNERDRAW|WS_TABSTOP,id,736,y-2,42,28,tab);}
 bool Checked(int id){return checks[id];}
 void SetText(int id,const std::wstring&s){auto t=id==CITY?s:i18n::Detail(s);SetDlgItemTextW(window,id,t.c_str());}
 std::wstring Text(int id){HWND h=GetDlgItem(window,id);int n=GetWindowTextLengthW(h);std::wstring t(n+1,0);GetWindowTextW(h,t.data(),n+1);t.resize(n);return t;}
 const wchar_t* SourceName(){return draft.weatherSource==0?L"WeatherAPI.com":draft.weatherSource==1?L"AccuWeather":L"Open-Meteo";}
 std::wstring WarningText(){return draft.warningPercent?std::to_wstring(draft.warningPercent)+L"%":L"Выключено";}
+std::wstring updateText=L"Проверяем GitHub…",updateTag;
+void UpdateControls(){
+    const bool on=Checked(AUTO_UPDATES);
+    EnableWindow(GetDlgItem(window,PREVIEW_UPDATES),on);
+    bool changed=on!=draft.autoUpdates||(on&&Checked(PREVIEW_UPDATES)!=draft.includePreviews);
+    SetText(UPDATE_STATUS,changed?L"Нажмите «Применить», чтобы сохранить":on?updateText:L"Проверка отключена");
+    SetText(RELEASE_PAGE,on&&!changed&&!updateTag.empty()?L"Открыть версию":L"Выпуски GitHub");
+}
 void WeatherControls(){
  if(!weatherApiEdit||!accuEdit)return;
  if((draft.weatherSource==0&&!draft.enableWeatherApi)||(draft.weatherSource==1&&!draft.enableAccu))draft.weatherSource=AppSettings::OpenMeteo;
@@ -99,20 +107,25 @@ LRESULT CALLBACK PreviewProc(HWND h,UINT m,WPARAM w,LPARAM l){if(m!=WM_PAINT)ret
 void CreateControls(){
  int dpi=GetDpiForWindow(window);auto make=[&](int size,int weight){return typography::Font(MulDiv(size,dpi,96),weight);};font=make(13,FW_NORMAL);smallFont=make(11,FW_NORMAL);semibold=make(13,FW_MEDIUM);titleFont=make(22,FW_SEMIBOLD);
  Button(NAV_GENERAL,L"Виджеты",14,146,172,-1);Button(NAV_LOCK,L"Экран блокировки",14,188,172,-1);Button(NAV_SERVICES,L"Город и сервисы",14,230,172,-1);Button(NAV_ABOUT,L"О программе",14,272,172,-1);
- Toggle(SHOW_BATTERY,L"Батареи устройств",draft.showBattery,128,0);Toggle(SHOW_WEATHER,L"Погода",draft.showWeather,170,0);
- Label(L"Опрос батарей",232,238,360,0);Add(L"STATIC",L"",SS_RIGHT,701,684,238,92,22,0);HWND battery=Add(TRACKBAR_CLASSW,L"",TBS_NOTICKS|WS_TABSTOP,BATTERY,226,268,556,30,0);SendMessageW(battery,TBM_SETRANGE,TRUE,MAKELONG(1,60));SendMessageW(battery,TBM_SETPOS,TRUE,draft.batteryMinutes);Label(L"1 минута",232,300,160,0,true);
- HWND batteryMax=Add(L"STATIC",L"1 час",SS_RIGHT,702,684,300,92,24,0);
+ // Widgets: keep keyboard navigation in the same order as the visible rows.
+ Toggle(SHOW_BATTERY,L"Батареи устройств",draft.showBattery,109,0);
+ Toggle(SHOW_WEATHER,L"Погода",draft.showWeather,151,0);
+ Toggle(AUTOSTART,L"Запускать вместе с Windows",draft.autostart,193,0);
+ Label(L"Опрос батарей",232,269,360,0);Add(L"STATIC",L"",SS_RIGHT,701,684,269,92,24,0);HWND battery=Add(TRACKBAR_CLASSW,L"",TBS_NOTICKS|WS_TABSTOP,BATTERY,224,294,560,26,0);SendMessageW(battery,TBM_SETRANGE,TRUE,MAKELONG(1,60));SendMessageW(battery,TBM_SETPOS,TRUE,draft.batteryMinutes);Label(L"1 минута",232,321,160,0,true);
+ HWND batteryMax=Add(L"STATIC",L"1 час",SS_RIGHT,702,684,321,92,24,0);
  SendMessageW(batteryMax,WM_SETFONT,(WPARAM)smallFont,TRUE);
  SetWindowLongPtrW(batteryMax,GWLP_USERDATA,1);
- Label(L"Цвет виджетов",236,364,400,0);Button(TASK_AUTO,L"Авто",704,360,72,0);Palette(false,408,0);Toggle(AUTOSTART,L"Запускать вместе с Windows",draft.autostart,454,0);
- Label(L"Цветовая схема окна",236,492,300,0);Button(THEME_MODE,draft.themeMode==0?L"Как в системе":draft.themeMode==1?L"Светлая":L"Тёмная",548,488,226,0);
- Label(L"Прозрачность подсказки",232,535,208,0);
- HWND alpha=Add(TRACKBAR_CLASSW,L"Прозрачность подсказки",TBS_NOTICKS|WS_TABSTOP,CARD_ALPHA,444,532,274,30,0);
+ Label(L"Уведомлять о низком заряде",232,362,300,0);
+ Button(WARN_LEVEL,WarningText().c_str(),550,359,226,0);
+ Label(L"Цветовая схема окна",232,448,300,0);
+ Button(THEME_MODE,draft.themeMode==0?L"Как в системе":draft.themeMode==1?L"Светлая":L"Тёмная",550,445,226,0);
+ Label(L"Цвет виджетов",232,503,170,0);
+ Palette(false,501,0);Button(TASK_AUTO,L"Авто",704,500,72,0);
+ Label(L"Прозрачность подсказки",232,558,216,0);
+ HWND alpha=Add(TRACKBAR_CLASSW,L"Прозрачность подсказки",TBS_NOTICKS|WS_TABSTOP,CARD_ALPHA,454,559,270,26,0);
  SendMessageW(alpha,TBM_SETRANGE,TRUE,MAKELONG(0,70));
  SendMessageW(alpha,TBM_SETPOS,TRUE,draft.cardTransparency);
- Add(L"STATIC",L"",SS_RIGHT,CARD_PERCENT,722,535,54,24,0);
- Label(L"Уведомлять о низком заряде",232,578,300,0);
- Button(WARN_LEVEL,WarningText().c_str(),548,575,226,0);
+ Add(L"STATIC",L"",SS_RIGHT,CARD_PERCENT,726,558,50,24,0);
  Toggle(LOCK_ON,L"Показывать виджет на локскрине",draft.lockscreenEnabled,122,1);Toggle(SHOW_DATE,L"Показывать дату на экране блокировки",draft.showDate,160,1);
  WNDCLASSW wc{};wc.lpfnWndProc=PreviewProc;wc.hInstance=instance;wc.lpszClassName=L"BattSkyPreview";RegisterClassW(&wc);preview=Add(wc.lpszClassName,L"",0,0,216,208,582,156,1,false);SetWindowRgn(preview,CreateRoundRectRgn(0,0,P(582)+1,P(156)+1,P(24),P(24)),FALSE);
  Label(L"Размер",232,410,320,1);Add(L"STATIC",L"",SS_RIGHT,700,684,410,92,22,1);HWND size=Add(TRACKBAR_CLASSW,L"",TBS_NOTICKS|WS_TABSTOP,LOCK_SCALE,226,440,556,30,1);SendMessageW(size,TBM_SETRANGE,TRUE,MAKELONG(50,200));SendMessageW(size,TBM_SETPOS,TRUE,draft.lockscreenScale);Button(RESET_SIZE,L"Сбросить до 100%",232,480,170,1);
@@ -139,15 +152,17 @@ void CreateControls(){
  weatherKeysNote=Label(L"При отключении сервиса его ключ остаётся на компьютере под защитой Windows DPAPI.",232,522,548,2,true,38,true);
  Label(L"Язык программы",232,140,240,3);std::wstring languageName=L"Как в системе";for(const auto&lang:i18n::Languages())if(draft.language==lang.code)languageName=lang.name;Button(LANGUAGE,languageName.c_str(),488,136,286,3);
  Label(L"Язык меняется сразу, без перезапуска.",232,176,540,3,true,28);
- Label(L"BattSkyra",232,226,360,3);Label((i18n::T(L"Версия")+L" 0.3.1").c_str(),232,260,540,3,true);
+ Label(L"BattSkyra",232,226,360,3);Label((i18n::T(L"Версия")+L" 0.3.2").c_str(),232,260,540,3,true);
  Label(L"Автор программы: Александр Гудовшиков (AlexandrEvil)",232,308,540,3);
  Label(L"Исходный код BattSkyra включён в архив исходников.",232,344,540,3,true,28);
  Add(WC_LINK,L"<a>Проект-основа Wedgu · исходный код ↗</a>",WS_TABSTOP,GITHUB_LINK,232,378,540,28,3);
- Label(L"На основе Wireless Device Battery Monitor · GPL-3.0",232,424,540,3,true,38);auto upstream=L"<a>"+i18n::T(L"Оригинальный проект ↗")+L"</a>";Add(WC_LINK,upstream.c_str(),WS_TABSTOP,UPSTREAM_LINK,232,466,540,28,3);
- Label(L"Проверка обновлений · GitHub Releases",232,529,544,3);
- HWND repo=Add(L"EDIT",draft.releaseRepo.c_str(),ES_AUTOHSCROLL|WS_TABSTOP,RELEASE_REPO,232,555,540,24,3);
- SendMessageW(repo,EM_SETLIMITTEXT,141,0);SendMessageW(repo,EM_SETCUEBANNER,FALSE,(LPARAM)L"владелец/репозиторий");
- Label(L"Раз в сутки. Оставьте поле пустым, чтобы отключить проверку.",232,580,544,3,true);
+ Label(L"На основе Wireless Device Battery Monitor · GPL-3.0",232,410,540,3,true,24);auto upstream=L"<a>"+i18n::T(L"Оригинальный проект ↗")+L"</a>";Add(WC_LINK,upstream.c_str(),WS_TABSTOP,UPSTREAM_LINK,232,436,540,26,3);
+ Toggle(AUTO_UPDATES,L"Проверять обновления на GitHub раз в сутки",draft.autoUpdates,499,3);
+ Toggle(PREVIEW_UPDATES,L"Учитывать предварительные версии (Pre-release)",draft.includePreviews,535,3);
+ auto statusLabel=Add(L"STATIC",L"",SS_ENDELLIPSIS,UPDATE_STATUS,232,573,375,24,3);
+ SendMessageW(statusLabel,WM_SETFONT,(WPARAM)smallFont,TRUE);
+ SetWindowLongPtrW(statusLabel,GWLP_USERDATA,1);
+ Button(RELEASE_PAGE,L"Выпуски GitHub",614,570,162,3);UpdateControls();
  Button(CANCEL,L"Закрыть",582,620,98,-1);Button(SAVE,L"Применить",694,620,104,-1);Scale();Page(0);
 }
 void Card(Graphics&g,int x,int y,int w,int h){x=X(x,w);Round(g,RectF((float)P(x),(float)P(y),(float)P(w),(float)P(h)),(float)P(11),C(cardColor));}
@@ -170,13 +185,24 @@ void StripPreview(Graphics& g,HDC dc){
 }
 void Paint(HWND h){PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);HDC mem=CreateCompatibleDC(dc);HBITMAP bitmap=CreateCompatibleBitmap(dc,r.right,r.bottom);auto old=SelectObject(mem,bitmap);HBRUSH background=panelBrush?panelBrush:CreateSolidBrush(panel);FillRect(mem,&r,background);if(!panelBrush)DeleteObject(background);Graphics g(mem);g.SetSmoothingMode(SmoothingModeAntiAlias);SolidBrush side(C(sideColor));g.FillRectangle(&side,P(X(0,200)),0,P(200),r.bottom);Pen divider(C(lineColor));g.DrawLine(&divider,P(i18n::RTL()?622:200),0,P(i18n::RTL()?622:200),r.bottom);
  branding::DrawMark(g,RectF((float)P(X(22,34)),(float)P(31),(float)P(34),(float)P(25)));g.Flush();TextAt(mem,L"BattSkyra",66,24,120,38,titleFont,ink);TextAt(mem,L"Настройки",22,112,160,20,smallFont,muted);
- const wchar_t*titles[]={L"Виджеты",L"Экран блокировки",L"Город и сервисы",L"О программе"};TextAt(mem,titles[page],216,28,582,34,titleFont,ink);TextAt(mem,page==0?L"Всё важное — рядом с часами.":page==1?L"Размер и цвет виджета · исходный фон сохранится.":page==2?L"Местоположение и источники данных.":L"",216,69,582,22,smallFont,muted);
- if(page==0){StripPreview(g,mem);Card(g,216,568,582,44);Card(g,216,106,582,104);Card(g,216,222,582,108);Card(g,216,342,582,222);Pen line(C(lineColor));g.DrawLine(&line,P(232),P(153),P(782),P(153));g.DrawLine(&line,P(232),P(264),P(782),P(264));g.DrawLine(&line,P(232),P(398),P(782),P(398));}
+ const wchar_t*titles[]={L"Виджеты",L"Экран блокировки",L"Город и сервисы",L"О программе"};TextAt(mem,titles[page],216,28,page==0?202:582,34,titleFont,ink);if(page!=0)TextAt(mem,page==1?L"Размер и цвет виджета · исходный фон сохранится.":page==2?L"Местоположение и источники данных.":L"",216,69,582,22,smallFont,muted);
+ if(page==0){
+    StripPreview(g,mem);
+    Card(g,216,100,582,126);
+    Card(g,216,260,582,138);
+    Card(g,216,432,582,166);
+    Pen rule(C(lineColor));
+    for(int y:{142,184,350,487,543})g.DrawLine(&rule,P(X(232,544)),P(y),P(X(232,544)+544),P(y));
+    g.Flush();
+    TextAt(mem,L"Панель задач",216,74,582,22,semibold,muted);
+    TextAt(mem,L"Батареи",216,233,582,22,semibold,muted);
+    TextAt(mem,L"Оформление",216,405,582,22,semibold,muted);
+ }
  if(page==1){Card(g,216,106,582,96);Card(g,216,394,582,218);}
  if(page==2){Card(g,216,106,582,100);Round(g,RectF((float)P(X(232,420)),(float)P(156),(float)P(420),(float)P(40)),(float)P(7),C(fieldColor));Card(g,216,230,582,376);}
- if(page==3){Card(g,216,106,582,410);Card(g,216,522,582,88);}
- TextAt(mem,L"BattSkyra 0.3.1",20,616,174,24,smallFont,muted);
- std::wstring line=sampling?L"Пипетка: нажмите на цвет · Esc — отмена":currentStatus.empty()?L"Подключаем устройства…":currentStatus;if(page==3)line=L"GPL-3.0 · unioneon";if(page==2){auto start=line.find(L"Погода:");if(start!=std::wstring::npos)line=line.substr(start);}else if(page==1){auto start=line.find(L"Локскрин:");if(start!=std::wstring::npos)line=line.substr(start);}auto cut=line.find(L'\n');if(cut!=std::wstring::npos)line.resize(cut);TextAt(mem,line,216,616,350,34,smallFont,muted);
+ if(page==3){Card(g,216,106,582,364);Card(g,216,480,582,130);}
+ TextAt(mem,L"BattSkyra 0.3.2",20,616,174,24,smallFont,muted);
+ std::wstring line=sampling?L"Пипетка: нажмите на цвет · Esc — отмена":currentStatus.empty()?L"Подключаем устройства…":currentStatus;if(page==0&&!sampling&&line!=L"Настройки сохранены"){line=L"";}if(page==3)line=L"GPL-3.0 · unioneon";if(page==2){auto start=line.find(L"Погода:");if(start!=std::wstring::npos)line=line.substr(start);}else if(page==1){auto start=line.find(L"Локскрин:");if(start!=std::wstring::npos)line=line.substr(start);}auto cut=line.find(L'\n');if(cut!=std::wstring::npos)line.resize(cut);TextAt(mem,line,216,616,350,34,smallFont,muted);
  BitBlt(dc,0,0,r.right,r.bottom,mem,0,0,SRCCOPY);SelectObject(mem,old);DeleteObject(bitmap);DeleteDC(mem);EndPaint(h,&ps);}
 void DrawButton(DRAWITEMSTRUCT*d){HDC dc=d->hDC;RECT r=d->rcItem;int id=d->CtlID;COLORREF base=(id>=NAV_GENERAL&&id<=NAV_ABOUT)?navColor:(id==CANCEL||id==SAVE)?panel:cardColor;HBRUSH brush=CreateSolidBrush(base);FillRect(dc,&r,brush);DeleteObject(brush);Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);bool down=d->itemState&ODS_SELECTED;bool focus=d->itemState&ODS_FOCUS;auto rect=RectF((float)r.left,(float)r.top,(float)(r.right-r.left),(float)(r.bottom-r.top));
  int swatchIndex=id>=TASK_SWATCH&&id<TASK_SWATCH+6?id-TASK_SWATCH:id>=LOCK_SWATCH&&id<LOCK_SWATCH+6?id-LOCK_SWATCH:-1;
@@ -192,7 +218,7 @@ void DrawButton(DRAWITEMSTRUCT*d){HDC dc=d->hDC;RECT r=d->rcItem;int id=d->CtlID
  }
 
  bool nav=id>=NAV_GENERAL&&id<=NAV_ABOUT,selected=nav&&page==id-NAV_GENERAL,primary=id==SAVE;bool automatic=(id==TASK_AUTO||id==LOCK_AUTO)&&draft.taskbarColor==CLR_INVALID;
- COLORREF bg=nav?(selected?navSelected:navColor):primary?accent:controlColor;if(automatic)bg=RGB(229,239,252);if(down)bg=primary?RGB(0,101,218):RGB(215,218,226);Round(g,rect,(float)P(7),C(bg));wchar_t text[120]{};GetWindowTextW(d->hwndItem,text,120);RECT tr=r;if(nav||id==WEATHER_SOURCE||id==WEATHER_INTERVAL||id==WARN_LEVEL||id==LOCATION_MODE||id==LANGUAGE||id==THEME_MODE){int arrowPadding=(id==WEATHER_SOURCE||id==WEATHER_INTERVAL||id==WARN_LEVEL||id==LOCATION_MODE||id==LANGUAGE||id==THEME_MODE)?34:12;tr.left+=P(i18n::RTL()?arrowPadding:12);tr.right-=P(i18n::RTL()?12:arrowPadding);}Write(dc,text,tr,selected||primary?semibold:font,(d->itemState&ODS_DISABLED)?RGB(150,153,163):primary?RGB(255,255,255):automatic?accent:ink,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|((nav||id==WEATHER_SOURCE)?DT_LEFT:DT_CENTER));if(id==WEATHER_SOURCE||id==WEATHER_INTERVAL||id==WARN_LEVEL||id==LOCATION_MODE||id==LANGUAGE||id==THEME_MODE){Pen arrow(C(muted),1.3f);float x=(float)(i18n::RTL()?P(18):r.right-P(18)),y=(float)(r.top+P(13));g.DrawLine(&arrow,x-P(3),y,x,y+P(3));g.DrawLine(&arrow,x,y+P(3),x+P(3),y);}if(focus&&!(d->itemState&ODS_NOFOCUSRECT)){RECT ring=r;InflateRect(&ring,-P(4),-P(4));DrawFocusRect(dc,&ring);}}
+ COLORREF bg=nav?(selected?navSelected:navColor):primary?accent:controlColor;if(automatic)bg=systemLight?RGB(229,239,252):RGB(38,66,89);if(down)bg=primary?RGB(0,101,218):RGB(215,218,226);Round(g,rect,(float)P(7),C(bg));wchar_t text[120]{};GetWindowTextW(d->hwndItem,text,120);RECT tr=r;if(nav||id==WEATHER_SOURCE||id==WEATHER_INTERVAL||id==WARN_LEVEL||id==LOCATION_MODE||id==LANGUAGE||id==THEME_MODE){int arrowPadding=(id==WEATHER_SOURCE||id==WEATHER_INTERVAL||id==WARN_LEVEL||id==LOCATION_MODE||id==LANGUAGE||id==THEME_MODE)?34:12;tr.left+=P(i18n::RTL()?arrowPadding:12);tr.right-=P(i18n::RTL()?12:arrowPadding);}Write(dc,text,tr,selected||primary?semibold:font,(d->itemState&ODS_DISABLED)?RGB(150,153,163):primary?RGB(255,255,255):automatic?(systemLight?accent:RGB(140,207,255)):ink,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|((nav||id==WEATHER_SOURCE)?DT_LEFT:DT_CENTER));if(id==WEATHER_SOURCE||id==WEATHER_INTERVAL||id==WARN_LEVEL||id==LOCATION_MODE||id==LANGUAGE||id==THEME_MODE){Pen arrow(C(muted),1.3f);float x=(float)(i18n::RTL()?P(18):r.right-P(18)),y=(float)(r.top+P(13));g.DrawLine(&arrow,x-P(3),y,x,y+P(3));g.DrawLine(&arrow,x,y+P(3),x+P(3),y);}if(focus&&!(d->itemState&ODS_NOFOCUSRECT)){RECT ring=r;InflateRect(&ring,-P(4),-P(4));DrawFocusRect(dc,&ring);}}
 void RedrawColors(){if(window)InvalidateRect(window,nullptr,FALSE);for(auto&c:controls){int id=GetDlgCtrlID(c.h);if((id>=TASK_SWATCH&&id<LOCK_SWATCH+6)||id==TASK_AUTO||id==LOCK_AUTO)InvalidateRect(c.h,nullptr,FALSE);}InvalidateRect(preview,nullptr,FALSE);}
 void SetColor(bool,COLORREF color){std::wstring error;if(!settings::SaveColors(color,error)){i18n::Message(window,error.c_str(),L"Цвет",MB_ICONERROR);return;}draft.taskbarColor=color;draft.lockscreenColor=color;RedrawColors();SendMessageW(owner,settingsui::ColorsChanged,(WPARAM)color,0);}
 void ChooseColor(bool lock){colorpicker::Show(instance,window,COLOR_CHOSEN,COLOR_SAMPLE,lock?1:0,lock?draft.lockscreenColor:draft.taskbarColor);}
@@ -215,8 +241,7 @@ void FinishLookup(){
  SetText(LOCATION_STATUS,L"Выберите подходящий город из списка.");std::vector<popup::Row> rows;for(size_t i=0;i<cityMatches.size();++i)rows.push_back({LOCATION_FIRST+(UINT)i,cityMatches[i].name,cityMatches[i].detail});popup::ShowAnchored(instance,window,GetDlgItem(window,CITY),L"Выберите город",rows);
 }
 bool Save(){
- draft.releaseRepo=Text(RELEASE_REPO);draft.precipitationAlerts=Checked(RAIN_ALERTS);
- if(!draft.releaseRepo.empty()&&!releases::Valid(draft.releaseRepo)){Page(3);i18n::Message(window,L"Введите имя владельца и репозитория через / без адреса сайта.",L"GitHub",MB_ICONWARNING);return false;}
+ draft.autoUpdates=Checked(AUTO_UPDATES);draft.includePreviews=Checked(PREVIEW_UPDATES);draft.precipitationAlerts=Checked(RAIN_ALERTS);
  if(!locationReady||(!draft.locationFromSystem&&_wcsicmp(Text(CITY).c_str(),resolvedCity.c_str())!=0)){pendingSave=true;StartLookup();return false;}
  draft.city=resolvedCity;draft.showDate=Checked(SHOW_DATE);draft.autostart=Checked(AUTOSTART);
 draft.weatherApiKey=Text(WEATHERAPI_KEY);draft.accuweatherKey=Text(ACCU_KEY);draft.batteryMinutes=(int)SendDlgItemMessageW(window,BATTERY,TBM_GETPOS,0,0);draft.lockscreenScale=(int)SendDlgItemMessageW(window,LOCK_SCALE,TBM_GETPOS,0,0);draft.showBattery=Checked(SHOW_BATTERY);draft.showWeather=Checked(SHOW_WEATHER);draft.lockscreenEnabled=Checked(LOCK_ON);
@@ -225,7 +250,7 @@ draft.weatherApiKey=Text(WEATHERAPI_KEY);draft.accuweatherKey=Text(ACCU_KEY);dra
 void ChangeLanguage(const std::wstring& language){
  std::wstring error;if(!settings::SaveLanguage(language,error)){i18n::Message(window,error,L"Язык программы",MB_ICONERROR);return;}
  // Snapshot edits without saving them. Language is the only immediately persisted preference.
- auto city=Text(CITY);draft.weatherApiKey=Text(WEATHERAPI_KEY);draft.accuweatherKey=Text(ACCU_KEY);draft.batteryMinutes=(int)SendDlgItemMessageW(window,BATTERY,TBM_GETPOS,0,0);draft.lockscreenScale=(int)SendDlgItemMessageW(window,LOCK_SCALE,TBM_GETPOS,0,0);draft.showBattery=Checked(SHOW_BATTERY);draft.showWeather=Checked(SHOW_WEATHER);draft.showDate=Checked(SHOW_DATE);draft.autostart=Checked(AUTOSTART);draft.lockscreenEnabled=Checked(LOCK_ON);draft.language=language;draft.releaseRepo=Text(RELEASE_REPO);draft.precipitationAlerts=Checked(RAIN_ALERTS);
+ auto city=Text(CITY);draft.weatherApiKey=Text(WEATHERAPI_KEY);draft.accuweatherKey=Text(ACCU_KEY);draft.batteryMinutes=(int)SendDlgItemMessageW(window,BATTERY,TBM_GETPOS,0,0);draft.lockscreenScale=(int)SendDlgItemMessageW(window,LOCK_SCALE,TBM_GETPOS,0,0);draft.showBattery=Checked(SHOW_BATTERY);draft.showWeather=Checked(SHOW_WEATHER);draft.showDate=Checked(SHOW_DATE);draft.autostart=Checked(AUTOSTART);draft.lockscreenEnabled=Checked(LOCK_ON);draft.language=language;draft.autoUpdates=Checked(AUTO_UPDATES);draft.includePreviews=Checked(PREVIEW_UPDATES);draft.precipitationAlerts=Checked(RAIN_ALERTS);
  KillTimer(window,LOCATION_TIMER);locationJob.reset();cityMatches.clear();pendingSave=false;colorpicker::Close();sampling=false;if(GetCapture()==window)ReleaseCapture();
  for(auto&control:controls){DestroyWindow(control.h);}controls.clear();checks.clear();preview=nullptr;DeleteObject(font);DeleteObject(smallFont);DeleteObject(titleFont);DeleteObject(semibold);
  i18n::Configure(language);SetWindowTextW(window,i18n::T(L"BattSkyra — Настройки").c_str());CreateControls();SetText(CITY,city);Page(3);SendMessageW(owner,settingsui::LanguageChanged,0,0);
@@ -259,22 +284,31 @@ if((n->code==NM_CLICK||n->code==NM_RETURN)&&(n->idFrom==WEATHERAPI_LINK||n->idFr
  if(id==METEO_SOURCE||id==WEATHER_OPEN||id==WEATHER_ACCU){
    draft.weatherSource=id==METEO_SOURCE?2:id==WEATHER_OPEN?0:1;WeatherControls();InvalidateRect(GetDlgItem(h,WEATHER_SOURCE),nullptr,FALSE);return 0;
  }
+ if(id==RELEASE_PAGE){
+    bool current=Checked(AUTO_UPDATES)&&draft.autoUpdates&&Checked(PREVIEW_UPDATES)==draft.includePreviews;
+    auto link=releases::Page(current?updateTag:L"");
+    ShellExecuteW(h,L"open",link.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return 0;
+ }
  if(id==WARN_LEVEL){
     std::vector<popup::Row> rows;
     for(unsigned i=0;i<=6;i++)rows.push_back({WARN_FIRST+i,i?std::to_wstring(i*5)+L"%":L"Выключено",L"",false,draft.warningPercent==(int)i*5});
     popup::ShowAnchored(instance,h,GetDlgItem(h,WARN_LEVEL),L"Низкий заряд",rows);return 0;
  }
  if(id>=WARN_FIRST&&id<=WARN_FIRST+6){draft.warningPercent=(id-WARN_FIRST)*5;SetText(WARN_LEVEL,WarningText());return 0;}
- if(id==WEATHER_INTERVAL){std::vector<popup::Row> rows={{WEATHER_5,L"5 минут",L"",false,draft.weatherMinutes==5},{WEATHER_15,L"15 минут",L"",false,draft.weatherMinutes==15},{WEATHER_30,L"30 минут",L"",false,draft.weatherMinutes==30},{WEATHER_60,L"60 минут",L"",false,draft.weatherMinutes==60}};popup::ShowAnchored(instance,h,GetDlgItem(h,WEATHER_INTERVAL),L"Интервал погоды",rows);return 0;}if(id==WEATHER_5||id==WEATHER_15||id==WEATHER_30||id==WEATHER_60){draft.weatherMinutes=id==WEATHER_5?5:id==WEATHER_15?15:id==WEATHER_30?30:60;SetText(WEATHER_INTERVAL,std::to_wstring(draft.weatherMinutes)+L" минут");return 0;}if(id>=NAV_GENERAL&&id<=NAV_ABOUT){Page(id-NAV_GENERAL);return 0;}if(checks.count(id)){bool enabled=!checks[id];if(id==SHOW_DATE){std::wstring error;if(!settings::SaveDate(enabled,error)){i18n::Message(h,error.c_str(),L"Дата",MB_ICONERROR);return 0;}draft.showDate=enabled;}checks[id]=enabled;if(id==SHOW_BATTERY||id==SHOW_WEATHER)InvalidateRect(h,nullptr,FALSE);
+ if(id==WEATHER_INTERVAL){std::vector<popup::Row> rows={{WEATHER_5,L"5 минут",L"",false,draft.weatherMinutes==5},{WEATHER_15,L"15 минут",L"",false,draft.weatherMinutes==15},{WEATHER_30,L"30 минут",L"",false,draft.weatherMinutes==30},{WEATHER_60,L"60 минут",L"",false,draft.weatherMinutes==60}};popup::ShowAnchored(instance,h,GetDlgItem(h,WEATHER_INTERVAL),L"Интервал погоды",rows);return 0;}if(id==WEATHER_5||id==WEATHER_15||id==WEATHER_30||id==WEATHER_60){draft.weatherMinutes=id==WEATHER_5?5:id==WEATHER_15?15:id==WEATHER_30?30:60;SetText(WEATHER_INTERVAL,std::to_wstring(draft.weatherMinutes)+L" минут");return 0;}if(id>=NAV_GENERAL&&id<=NAV_ABOUT){Page(id-NAV_GENERAL);return 0;}if(checks.count(id)){bool enabled=!checks[id];if(id==SHOW_DATE){std::wstring error;if(!settings::SaveDate(enabled,error)){i18n::Message(h,error.c_str(),L"Дата",MB_ICONERROR);return 0;}draft.showDate=enabled;}checks[id]=enabled;if(id==AUTO_UPDATES||id==PREVIEW_UPDATES)UpdateControls();if(id==SHOW_BATTERY||id==SHOW_WEATHER)InvalidateRect(h,nullptr,FALSE);
  if(id==ENABLE_API||id==ENABLE_ACCU){draft.enableWeatherApi=Checked(ENABLE_API);draft.enableAccu=Checked(ENABLE_ACCU);WeatherControls();InvalidateRect(h,nullptr,TRUE);}
  InvalidateRect((HWND)l,nullptr,FALSE);InvalidateRect(preview,nullptr,FALSE);if(id==SHOW_DATE)SendMessageW(owner,settingsui::DateChanged,enabled?1:0,0);return 0;}switch(id){case CANCEL:DestroyWindow(h);return 0;case SAVE:if(Save()){currentStatus=L"Настройки сохранены";InvalidateRect(h,nullptr,FALSE);}return 0;case RESET_SIZE:SendDlgItemMessageW(h,LOCK_SCALE,TBM_SETPOS,TRUE,100);Scale();return 0;case TASK_COLOR:ChooseColor(false);return 0;case LOCK_COLOR:ChooseColor(true);return 0;case TASK_AUTO:SetColor(false,CLR_INVALID);return 0;case LOCK_AUTO:SetColor(true,CLR_INVALID);return 0;case TASK_PICK:Sample(false);return 0;case LOCK_PICK:Sample(true);return 0;}break;}
- case WM_CTLCOLOREDIT:if(GetDlgCtrlID((HWND)l)==RELEASE_REPO||GetDlgCtrlID((HWND)l)==WEATHERAPI_KEY||GetDlgCtrlID((HWND)l)==ACCU_KEY||GetDlgCtrlID((HWND)l)==CITY){SetBkColor((HDC)w,fieldColor);SetTextColor((HDC)w,ink);return (LRESULT)fieldBrush;}[[fallthrough]];
+ case WM_CTLCOLOREDIT:if(GetDlgCtrlID((HWND)l)==WEATHERAPI_KEY||GetDlgCtrlID((HWND)l)==ACCU_KEY||GetDlgCtrlID((HWND)l)==CITY){SetBkColor((HDC)w,fieldColor);SetTextColor((HDC)w,ink);return (LRESULT)fieldBrush;}[[fallthrough]];
  case WM_CTLCOLORSTATIC:case WM_CTLCOLORBTN:{if(GetDlgCtrlID((HWND)l)==CITY){SetBkColor((HDC)w,fieldColor);SetTextColor((HDC)w,muted);return (LRESULT)fieldBrush;}bool surface=true;for(auto&c:controls)if(c.h==(HWND)l){surface=c.surface;break;}SetBkColor((HDC)w,surface?cardColor:panel);SetTextColor((HDC)w,GetWindowLongPtrW((HWND)l,GWLP_USERDATA)?muted:ink);return (LRESULT)(surface?cardBrush:panelBrush);}
  case WM_CLOSE:DestroyWindow(h);return 0;
  case WM_DESTROY:widget::SetCardTransparency(savedTransparency);KillTimer(h,LOCATION_TIMER);locationJob.reset();cityMatches.clear();colorpicker::Close();sampling=false;if(GetCapture()==h)ReleaseCapture();controls.clear();checks.clear();window=nullptr;if(panelBrush){DeleteObject(panelBrush);panelBrush=nullptr;}if(cardBrush){DeleteObject(cardBrush);cardBrush=nullptr;}if(fieldBrush){DeleteObject(fieldBrush);fieldBrush=nullptr;}DeleteObject(font);DeleteObject(smallFont);DeleteObject(titleFont);DeleteObject(semibold);return 0;
  }return DefWindowProcW(h,m,w,l);}
 }
 namespace settingsui {
+void ReleaseStatus(const std::wstring& text,const std::wstring& tag){
+    updateText=text;updateTag=tag;
+    if(window&&GetDlgItem(window,UPDATE_STATUS))UpdateControls();
+}
 void SetSystemTheme(bool light){windowsLight=light;if(!window)draft=settings::Load();bool effective=draft.themeMode==0?windowsLight:draft.themeMode==1;systemLight=effective;light=effective;panel=light?RGB(248,248,250):RGB(32,32,32);ink=light?RGB(39,41,47):RGB(238,238,242);muted=light?RGB(126,128,137):RGB(166,168,176);accent=RGB(0,122,204);cardColor=light?RGB(255,255,255):RGB(45,45,48);sideColor=light?RGB(242,243,246):RGB(26,26,28);lineColor=light?RGB(232,233,238):RGB(61,61,65);fieldColor=light?RGB(245,245,248):RGB(55,55,59);navColor=light?RGB(242,243,246):RGB(42,42,45);navSelected=light?RGB(225,227,234):RGB(62,62,68);controlColor=light?RGB(230,230,235):RGB(58,58,63);if(panelBrush)DeleteObject(panelBrush);if(cardBrush)DeleteObject(cardBrush);if(fieldBrush)DeleteObject(fieldBrush);panelBrush=CreateSolidBrush(panel);cardBrush=CreateSolidBrush(cardColor);fieldBrush=CreateSolidBrush(fieldColor);if(window){COLORREF caption=panel;DwmSetWindowAttribute(window,35,&caption,sizeof(caption));InvalidateRect(window,nullptr,TRUE);}for(auto&c:controls)InvalidateRect(c.h,nullptr,TRUE);}
 void Show(HINSTANCE inst,HWND parent,UINT msg,const std::vector<WidgetItem>&items,const std::wstring&status){if(window){ShowWindow(window,SW_RESTORE);SetForegroundWindow(window);return;}instance=inst;owner=parent;applied=msg;draft=settings::Load();savedTransparency=draft.cardTransparency;SetSystemTheme(windowsLight);resolvedCity=draft.city;locationReady=true;pendingSave=false;locationJob.reset();previewItems=items;currentStatus=status;INITCOMMONCONTROLSEX ic{sizeof(ic),ICC_WIN95_CLASSES|ICC_LINK_CLASS};InitCommonControlsEx(&ic);WNDCLASSW wc{};wc.lpfnWndProc=Proc;wc.hInstance=inst;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"BattSkySettings";wc.hIcon=LoadIconW(inst,MAKEINTRESOURCEW(1));RegisterClassW(&wc);UINT dpi=GetDpiForSystem();RECT r{0,0,MulDiv(822,dpi,96),MulDiv(670,dpi,96)};DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;AdjustWindowRectExForDpi(&r,style,FALSE,0,dpi);MONITORINFO mi{sizeof(mi)};POINT cursor;GetCursorPos(&cursor);GetMonitorInfoW(MonitorFromPoint(cursor,MONITOR_DEFAULTTONEAREST),&mi);HWND h=CreateWindowExW(0,wc.lpszClassName,i18n::T(L"BattSkyra — Настройки").c_str(),style,mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-r.right+r.left)/2,mi.rcWork.top+std::max(0L,(mi.rcWork.bottom-mi.rcWork.top-r.bottom+r.top)/2),r.right-r.left,r.bottom-r.top,nullptr,nullptr,inst,nullptr);if(h){int round=2;DwmSetWindowAttribute(h,33,&round,sizeof(round));COLORREF caption=panel;DwmSetWindowAttribute(h,35,&caption,sizeof(caption));ShowWindow(h,SW_SHOW);SetForegroundWindow(h);}}
 void Update(const std::vector<WidgetItem>&items,const std::wstring&status){previewItems=items;currentStatus=status;if(window){InvalidateRect(preview,nullptr,FALSE);InvalidateRect(window,nullptr,FALSE);}}

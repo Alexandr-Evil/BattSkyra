@@ -21,6 +21,34 @@ int main() {
             auto name=std::wstring(L"build/card-")+(light?L"light":L"dark")+std::to_wstring(dpi)+L".png";
             if(card.Save(name.c_str(),&png,nullptr)!=Gdiplus::Ok)return 2;
         }
+        for(int dpi:{96,120,144,192}){
+            int W=MulDiv(320,dpi,96),H=MulDiv(CardHeight(),dpi,96);
+            std::vector<DWORD> reference;
+            std::vector<DWORD> comparison((size_t)W*3*H);
+            int k=0;
+            for(int level:{0,14,35,50,70}){
+                if(!card.Render(dpi,light,level))return 6;
+                if(level==0)reference.assign(card.pixels,card.pixels+(size_t)W*H);
+                int bg=MulDiv(255,100-level,100),solid=0;
+                if((card.pixels[W*10+W/2]>>24)!=(DWORD)bg||card.pixels[0]!=0)return 7;
+                for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+                    auto i=y*W+x;DWORD c=card.pixels[i];int a=c>>24;
+                    if(a==255){++solid;if(c!=reference[i])return 8;}
+                    if(level==0||level==35||level==70){
+                        bool tile=((x/40+y/40)%2)==0;
+                        auto mix=[&](int shift,int under){return (((c>>shift)&255)+((255-a)*under+127)/255)<<shift;};
+                        comparison[(y*3+k)*W+x]=0xff000000u|mix(16,tile?57:100)|mix(8,tile?84:126)|mix(0,tile?125:166);
+                    }
+                }
+                if(level>0&&solid<500)return 9;
+                if(level==0||level==35||level==70)++k;
+            }
+            if(dpi==96&&!light){
+                Gdiplus::Bitmap samples(W*3,H,W*12,PixelFormat32bppARGB,(BYTE*)comparison.data());
+                if(samples.Save(L"build/transparency.png",&png,nullptr)!=Gdiplus::Ok)return 10;
+            }
+        }
+        puts("Per-pixel alpha, opaque foreground and rounded corners passed at four DPI levels");
         g_items.clear();
         int index=0;
         const int percent[]={80,50,62,100,94};
@@ -49,22 +77,17 @@ int main() {
     RegisterClassW(&wc);
     g_tip=CreateWindowExW(WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,kTipClass,L"",WS_POPUP,-4000,-4000,320,300,nullptr,nullptr,wc.hInstance,nullptr);
     if(!g_tip)return 3;
-    HIGHCONTRASTW hc{sizeof(hc)};
-    bool contrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON);
     for(int level:{0,14,35,50,70}){
       widget::SetCardTransparency(level);
+      if(!RenderCard()||!ApplyCardAlpha(g_tip))return 11;
       for(int target:{255,0}){
         FadeTo(target);fadeStart=GetTickCount64()-60;FadeStep(g_tip);
         if(opacity<=0||opacity>=255)return 4;
         fadeStart=GetTickCount64()-200;FadeStep(g_tip);
-        BYTE a=0;if(!GetLayeredWindowAttributes(g_tip,nullptr,&a,nullptr)||a!=(contrast?target:MulDiv(target,100-level,100)))return 5;
+        if(opacity!=target||!ApplyCardAlpha(g_tip))return 5;
       }
-      printf("Card transparency %d%% passed\n",level);
     }
     DestroyWindow(g_tip);g_tip=nullptr;
-    MakeBackdrop(wc.hInstance,nullptr);
-    puts(backdrop ? "DWM accepted Acrylic on test window" : "Opaque fallback selected");
-    if(backdrop){DestroyWindow(backdrop);backdrop=nullptr;}
     puts("Layered popup alpha transitions passed");
     Gdiplus::GdiplusShutdown(token);
     puts("Rendered production widget layout for light and dark themes at 96 DPI.");

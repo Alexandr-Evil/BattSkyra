@@ -1,4 +1,9 @@
 {
+  "Панель задач": "Taskleiste",
+  "Батареи": "Akkus",
+  "Оформление": "Darstellung",
+  "Уведомлять о низком заряде": "Warnung bei niedrigem Akkustand",
+  "Прозрачность подсказки": "Transparenz des Tooltips",
   "Виджеты": "Widgets",
   "Экран блокировки": "Sperrbildschirm",
   "Город и сервисы": "Stadt und Dienste",

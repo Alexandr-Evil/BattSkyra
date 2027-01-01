@@ -15,7 +15,7 @@ struct Reading {
     std::vector<ForecastHour> forecast;
     std::vector<std::pair<std::wstring,std::wstring>> metrics;
 };
-struct Snapshot { Reading weather; std::wstring repo,release,location; };
+struct Snapshot { Reading weather; std::wstring location; };
 struct Place {std::wstring name,detail;double latitude=0,longitude=0;};
 bool SearchCities(const std::wstring&,const std::wstring& apiKey,int provider,std::vector<Place>&,std::wstring& error);
 bool ParseOpenMeteo(const std::string&,Reading&);
@@ -23,7 +23,7 @@ bool ParseWeatherAPI(const std::string&,Reading&);
 bool ParseWeather(const std::string&,Reading&);
 class Client {
     Snapshot data;
-    uint64_t weatherDue=0,releaseDue=0;
+    uint64_t weatherDue=0;
     Snapshot PollWeather(const AppSettings&);
     std::wstring weatherIdentity,location;
 public:

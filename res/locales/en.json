@@ -1,4 +1,9 @@
 {
+  "Панель задач": "Taskbar",
+  "Батареи": "Batteries",
+  "Оформление": "Appearance",
+  "Уведомлять о низком заряде": "Low battery notification",
+  "Прозрачность подсказки": "Tooltip transparency",
   "Виджеты": "Widgets",
   "Экран блокировки": "Lock screen",
   "Город и сервисы": "City & services",

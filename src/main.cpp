@@ -410,7 +410,7 @@ struct Notice {
     }
 };
 Notice rainNotice{6,13},updateNotice{7,14};
-std::wstring notifiedRepo,notifiedVersion,lastRainLocation;
+std::wstring notifiedVersion,lastRainLocation;
 int64_t lastRain=0;
 bool RainDue(const environment::Snapshot& data,int64_t now){
     const auto& w=data.weather;
@@ -423,11 +423,23 @@ void CheckNotices(const environment::Snapshot& data){
     if(RainDue(data,std::time(nullptr))&&rainNotice.Show(g_config.city+L" · Open-Meteo",w.precipLabel+L" около "+w.precipTime+L" по местному времени")){
         lastRainLocation=data.location;lastRain=w.precipEpoch;
     }
-    if(data.repo==g_config.releaseRepo&&releases::Valid(data.repo)&&!data.release.empty()&&
-       (data.repo!=notifiedRepo||data.release!=notifiedVersion)&&
-       updateNotice.Show(L"BattSkyra · доступно обновление",data.release+L" — открыть GitHub Releases")){
-        notifiedRepo=data.repo;notifiedVersion=data.release;
+}
+constexpr UINT WM_RELEASE_RESULT=WM_APP+11;
+struct ReleaseCheck {bool previews;releases::Result result;};
+void ReleaseResult(const ReleaseCheck& check){
+    if(!g_config.autoUpdates||check.previews!=g_config.includePreviews)return;
+    const auto& result=check.result;
+    if(!result.ok){settingsui::ReleaseStatus(L"GitHub недоступен. Повтор через 6 ч.",L"");return;}
+    if(result.tag.empty()){
+        settingsui::ReleaseStatus(check.previews?L"Пока нет выпусков":L"Стабильных выпусков пока нет",L"");return;
     }
+    if(!releases::Newer(result.tag)){
+        settingsui::ReleaseStatus(L"Новых версий нет · GitHub: "+result.tag,L"");return;
+    }
+    auto caption=L"Доступна "+result.tag+(result.preview?L" · Pre-release":L"");
+    settingsui::ReleaseStatus(caption,result.tag);
+    if(result.tag!=notifiedVersion&&updateNotice.Show(L"BattSkyra · обновление",caption+L" — открыть на GitHub"))
+        notifiedVersion=result.tag;
 }
 void WarnLow(const std::map<std::wstring,bool>& seen){
     std::vector<TrayEntry*> pending;
@@ -553,7 +565,39 @@ void MenuCommand(UINT id){
  }
 }
 
-DWORD WINAPI EnvironmentWorker(LPVOID){environment::Client client;for(;;){auto* result=new environment::Snapshot(client.Poll(settings::Load()));if(!PostMessageW(g_hwnd,WM_ENV,0,(LPARAM)result))delete result;HANDLE events[]={g_stopEvt,g_environmentEvt};if(WaitForMultipleObjects(2,events,FALSE,30000)==WAIT_OBJECT_0)return 0;}}
+DWORD WINAPI EnvironmentWorker(LPVOID){
+    environment::Client client;
+    HANDLE events[]={g_stopEvt,g_environmentEvt};
+    for(;;){
+        auto* result=new environment::Snapshot(client.Poll(settings::Load()));
+        if(!PostMessageW(g_hwnd,WM_ENV,0,(LPARAM)result))delete result;
+        if(WaitForMultipleObjects(2,events,FALSE,30000)==WAIT_OBJECT_0)return 0;
+    }
+}
+// Independent of weather polling, including when the weather widget is disabled.
+HANDLE updateWorker=nullptr,updateEvent=nullptr;
+std::atomic<int> updateChannel{0}; // 0 off, 1 stable, 2 stable and preview
+void ConfigureUpdates(){
+    int channel=g_config.autoUpdates?(g_config.includePreviews?2:1):0;
+    if(updateChannel.exchange(channel)==channel)return;
+    updateNotice.Clear();notifiedVersion.clear();
+    settingsui::ReleaseStatus(channel?L"Проверяем GitHub…":L"Проверка отключена",L"");
+    if(updateEvent)SetEvent(updateEvent);
+}
+DWORD WINAPI UpdateWorker(LPVOID){
+    HANDLE events[]={g_stopEvt,updateEvent};DWORD wait=INFINITE;
+    for(;;){
+        DWORD wake=WaitForMultipleObjects(2,events,FALSE,wait);
+        if(wake==WAIT_OBJECT_0||wake==WAIT_FAILED)return 0;
+        int channel=updateChannel.load();
+        if(!channel){wait=INFINITE;continue;}
+        auto result=releases::Check(channel==2);
+        wait=(result.ok?24:6)*3600000u;
+        if(channel!=updateChannel.load())continue;
+        auto* message=new ReleaseCheck{channel==2,std::move(result)};
+        if(!PostMessageW(g_hwnd,WM_RELEASE_RESULT,0,(LPARAM)message))delete message;
+    }
+}
 
 // ---- worker thread ----------------------------------------------------------------------------
 
@@ -582,7 +626,8 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case settingsui::LanguageChanged:g_config.language=settings::Load().language;RedrawAll();UpdateWidget();UpdateEnvironmentTray();UpdatePlaceholder();SetEvent(g_environmentEvt);return 0;
         case settingsui::DateChanged:g_config.showDate=wp!=0;UpdateWidget();return 0;
         case settingsui::ColorsChanged:ApplyColors((COLORREF)wp);return 0;
-        case WM_SETTINGS:g_config=settings::Load();widget::SetCardTransparency(g_config.cardTransparency);i18n::Configure(g_config.language);g_pollInterval=g_config.batteryMinutes*60000u;ApplyColors(g_config.taskbarColor);SetEvent(g_refreshEvt);SetEvent(g_environmentEvt);return 0;
+        case WM_RELEASE_RESULT:{auto* check=(ReleaseCheck*)lp;ReleaseResult(*check);delete check;return 0;}
+        case WM_SETTINGS:g_config=settings::Load();ConfigureUpdates();widget::SetCardTransparency(g_config.cardTransparency);i18n::Configure(g_config.language);g_pollInterval=g_config.batteryMinutes*60000u;ApplyColors(g_config.taskbarColor);SetEvent(g_refreshEvt);SetEvent(g_environmentEvt);return 0;
         case WM_ENV:{auto* result=(environment::Snapshot*)lp;g_environment=*result;delete result;CheckNotices(g_environment);UpdateEnvironmentTray();UpdateWidget();UpdatePlaceholder();return 0;}
         case WM_LOCK:{auto* result=(std::wstring*)lp;g_lockStatus=*result;delete result;settingsui::Update(g_displayItems,ProviderStatus());return 0;}
         case WM_RESULTS: {
@@ -592,8 +637,8 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_TRAY:
-            if(LOWORD(lp)==NIN_BALLOONUSERCLICK&&HIWORD(lp)==updateNotice.id&&notifiedRepo==g_config.releaseRepo&&releases::Valid(notifiedRepo)){
-                auto url=L"https://github.com/"+notifiedRepo+L"/releases/latest";
+            if(LOWORD(lp)==NIN_BALLOONUSERCLICK&&HIWORD(lp)==updateNotice.id&&g_config.autoUpdates&&releases::Newer(notifiedVersion)){
+                auto url=releases::Page(notifiedVersion);
                 ShellExecuteW(h,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL);return 0;
             }
             switch (LOWORD(lp)) {
@@ -636,6 +681,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             widget::Destroy();
             SetEvent(g_stopEvt);
             if (g_worker) WaitForSingleObject(g_worker, INFINITE);
+            if(updateWorker)WaitForSingleObject(updateWorker,INFINITE);
             if(g_environmentWorker)WaitForSingleObject(g_environmentWorker,INFINITE);
             ShutdownDevices();
             lockscreen::Stop();
@@ -737,6 +783,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     SetTimer(g_hwnd, TIMER_WIDGET, 1000, nullptr);
     g_worker = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
 
+    updateEvent=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    if(updateEvent)updateWorker=CreateThread(nullptr,0,UpdateWorker,nullptr,0,nullptr);
+    ConfigureUpdates();
+    if(!updateWorker)settingsui::ReleaseStatus(L"Проверка недоступна",L"");
     g_environmentWorker=CreateThread(nullptr,0,EnvironmentWorker,nullptr,0,nullptr);
     if(cmdLine&&wcsstr(cmdLine,L"--settings"))PostMessageW(g_hwnd,WM_OPEN_SETTINGS,0,0);
     MSG m;
@@ -751,6 +801,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     while(PeekMessageW(&m,nullptr,WM_LOCK,WM_LOCK,PM_REMOVE))delete (std::wstring*)m.lParam;
     if (notify) UnregisterDeviceNotification(notify);
     if (g_worker) CloseHandle(g_worker);
+    while(PeekMessageW(&m,nullptr,WM_RELEASE_RESULT,WM_RELEASE_RESULT,PM_REMOVE))delete (ReleaseCheck*)m.lParam;
+    if(updateWorker)CloseHandle(updateWorker);
+    if(updateEvent)CloseHandle(updateEvent);
     if(g_environmentWorker)CloseHandle(g_environmentWorker);
     CloseHandle(g_stopEvt);CloseHandle(g_refreshEvt);CloseHandle(g_environmentEvt);
     Gdiplus::GdiplusShutdown(graphicsToken);

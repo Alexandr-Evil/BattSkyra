@@ -3,7 +3,7 @@
   <h1>BattSkyra</h1>
   <p><strong>Заряд устройств и погода рядом с часами Windows</strong></p>
   <p>Windows 10/11 x64 &nbsp; · &nbsp; C++17 / Win32 &nbsp; · &nbsp; GPL-3.0-or-later</p>
-  <p><a href="https://github.com/Alexandr-Evil/BattSkyra/releases/tag/v0.3.1"><strong>Скачать 0.3.1 · Pre-release</strong></a> &nbsp; · &nbsp; <a href="docs/SUPPORTED-DEVICES.md">Устройства</a> &nbsp; · &nbsp; <a href="CHANGELOG.md">Что нового</a> &nbsp; · &nbsp; <a href="docs/README.en.md">English</a></p>
+  <p><a href="https://github.com/Alexandr-Evil/BattSkyra/releases/tag/v0.3.2"><strong>Скачать 0.3.2 · Pre-release</strong></a> &nbsp; · &nbsp; <a href="docs/SUPPORTED-DEVICES.md">Устройства</a> &nbsp; · &nbsp; <a href="CHANGELOG.md">Что нового</a> &nbsp; · &nbsp; <a href="docs/README.en.md">English</a></p>
   <p><a href="https://github.com/Alexandr-Evil/BattSkyra/issues/new?template=bug.md">Сообщить об ошибке</a> · <a href="https://github.com/Alexandr-Evil/BattSkyra/issues/new?template=device.md">Добавить устройство</a> · <a href="https://github.com/Alexandr-Evil/BattSkyra/issues/new?template=feature.md">Предложить идею</a> · <a href="https://github.com/Alexandr-Evil/BattSkyra/actions/workflows/build.yml">Сборки</a></p>
 </div>
 
@@ -23,10 +23,10 @@
 
 | Файл | Как запустить |
 | --- | --- |
-| **[BattSkyra-Setup-0.3.1.exe](https://github.com/Alexandr-Evil/BattSkyra/releases/download/v0.3.1/BattSkyra-Setup-0.3.1.exe)** | Установить и открыть из меню «Пуск». |
-| **[BattSkyra-0.3.1-windows-x64.zip](https://github.com/Alexandr-Evil/BattSkyra/releases/download/v0.3.1/BattSkyra-0.3.1-windows-x64.zip)** | Распаковать в отдельную папку и запустить **BattSkyra.exe**. |
+| **[BattSkyra-Setup-0.3.2.exe](https://github.com/Alexandr-Evil/BattSkyra/releases/download/v0.3.2/BattSkyra-Setup-0.3.2.exe)** | Установить и открыть из меню «Пуск». |
+| **[BattSkyra-0.3.2-windows-x64.zip](https://github.com/Alexandr-Evil/BattSkyra/releases/download/v0.3.2/BattSkyra-0.3.2-windows-x64.zip)** | Распаковать в отдельную папку и запустить **BattSkyra.exe**. |
 
-**Code → Download ZIP** скачивает исходники, не готовую программу. Обе сборки используют настройки профиля Windows. Перед обновлением завершите предыдущую версию через **Выйти**. Для сверки файлов откройте PowerShell в папке загрузки, выполните `Get-FileHash .\BattSkyra-Setup-0.3.1.exe` и сравните результат с **SHA256SUMS.txt** из того же релиза.
+**Code → Download ZIP** скачивает исходники, не готовую программу. Обе сборки используют настройки профиля Windows. Перед обновлением завершите предыдущую версию через **Выйти**. Для сверки файлов откройте PowerShell в папке загрузки, выполните `Get-FileHash .\BattSkyra-Setup-0.3.2.exe` и сравните результат с **SHA256SUMS.txt** из того же релиза.
 
 > При первом запуске проверьте город и раздел **Экран блокировки**. Виджет на экране блокировки по умолчанию включён и может обновить фон. Если он не нужен, отключите его в настройках.
 
@@ -42,8 +42,8 @@
 - **Заряд.** Мыши, клавиатуры, гарнитуры и геймпады по Bluetooth или через поддерживаемые USB-приёмники. Порог уведомления — 5–30% либо «Выключено».
 - **Погода.** Температура, ощущаемая температура, ветер в м/с, влажность и давление в мм рт. ст. Интервал обновления — 5, 15, 30 или 60 минут.
 - **Осадки.** При прогнозе начала осадков в ближайший час Open-Meteo позволяет показать предупреждение с примерным временем. Это прогноз с шагом 15 минут, не экстренное оповещение.
-- **Оформление.** В разделе «Виджеты» доступна прозрачность подсказки от 0 до 70% (по умолчанию 14%). Светлая и тёмная темы, цвет виджета, плавное появление карточки, Acrylic на совместимых системах и непрозрачный фон на остальных.
-- **Обновления.** Необязательная проверка GitHub Releases: в разделе «О программе» укажите **Alexandr-Evil/BattSkyra**. Пустое поле отключает проверку. Установка только вручную.
+- **Оформление.** В разделе «Виджеты» доступна прозрачность подсказки от 0 до 70% (по умолчанию 14%). Светлая и тёмная темы, цвет виджета, плавное появление карточки. С версии 0.3.2 прозрачность меняется только у фона без размытия, в режиме высокой контрастности фон непрозрачный.
+- **Обновления.** Начиная с 0.3.2 BattSkyra проверяет выпуски **Alexandr-Evil/BattSkyra** при запуске и раз в сутки. В разделе «О программе» можно отключить предварительные версии или всю проверку. Установка вручную.
 
 ## Если что-то не работает
 

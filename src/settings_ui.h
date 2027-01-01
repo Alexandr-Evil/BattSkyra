@@ -8,6 +8,7 @@ inline constexpr UINT LanguageChanged=WM_APP+10;
 inline constexpr UINT DateChanged=WM_APP+9;
 void Show(HINSTANCE,HWND,UINT appliedMessage,const std::vector<WidgetItem>& preview,const std::wstring& status);
 void Update(const std::vector<WidgetItem>&,const std::wstring&);
+void ReleaseStatus(const std::wstring& text,const std::wstring& tag);
 void SetSystemTheme(bool light);
 void Close();
 bool Translate(MSG*);

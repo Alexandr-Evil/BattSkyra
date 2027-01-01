@@ -17,7 +17,7 @@ PixelImage RenderStrip(const std::vector<WidgetItem>&,int,bool,COLORREF){return 
 bool Reposition() { return false; }
 }
 namespace lockscreen {void Start(HWND,UINT){} void Update(const AppSettings&s,const std::vector<WidgetItem>& items){lockRendered=items;lockColor=appearance::LockscreenColor(s.taskbarColor);} void Stop(){}}
-namespace settingsui {void SetSystemTheme(bool){} void Show(HINSTANCE,HWND,UINT,const std::vector<WidgetItem>&,const std::wstring&){} void Update(const std::vector<WidgetItem>&,const std::wstring&){} void Close(){} bool Translate(MSG*){return false;}}
+namespace settingsui {void ReleaseStatus(const std::wstring&,const std::wstring&){} void SetSystemTheme(bool){} void Show(HINSTANCE,HWND,UINT,const std::vector<WidgetItem>&,const std::wstring&){} void Update(const std::vector<WidgetItem>&,const std::wstring&){} void Close(){} bool Translate(MSG*){return false;}}
 namespace popup {void Show(HINSTANCE,HWND,const std::wstring&,const std::vector<Row>& rows){menuRows=rows;}}
 std::vector<DeviceStatus> PollAllDevices() { return {}; }
 void ShutdownDevices() {}

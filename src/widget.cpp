@@ -325,9 +325,9 @@ int CardHeight(){
     }
     return h+(weather&&battery?18:0);
 }
-void DrawCard(HDC dc,int dpi,bool light){
+void DrawCard(HDC dc,int dpi,bool light,COLORREF matte=CLR_INVALID){
     auto px=[=](int n){return MulDiv(n,dpi,96);};
-    const COLORREF bg=light?RGB(243,243,243):RGB(44,44,47), ink=light?RGB(30,30,32):RGB(249,249,250),
+    const COLORREF bg=matte!=CLR_INVALID?matte:light?RGB(243,243,243):RGB(44,44,47), ink=light?RGB(30,30,32):RGB(249,249,250),
         muted=light?RGB(84,84,90):RGB(194,194,201), line=light?RGB(212,212,217):RGB(72,72,76);
     int height=CardHeight();int saved=SaveDC(dc);
     auto brush=CreateSolidBrush(bg);auto pen=CreatePen(PS_SOLID,1,line);
@@ -408,52 +408,74 @@ void DrawCard(HDC dc,int dpi,bool light){
     RestoreDC(dc,saved);for(auto f:{normal,bold,small,large,icons})DeleteObject(f);
     DeleteObject(brush);DeleteObject(pen);
 }
-// A separate, non-layered DWM surface keeps the native backdrop compatible
-// with the layered, animated GDI card. Older Windows uses the opaque card.
-HWND backdrop=nullptr;
-LRESULT CALLBACK BackdropProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
-    if(msg==WM_NCHITTEST)return HTTRANSPARENT;
-    if(msg==WM_ERASEBKGND)return 1;
-    if(msg==WM_PAINT){PAINTSTRUCT ps;auto dc=BeginPaint(h,&ps);FillRect(dc,&ps.rcPaint,(HBRUSH)GetStockObject(BLACK_BRUSH));EndPaint(h,&ps);return 0;}
-    return DefWindowProcW(h,msg,wp,lp);
-}
-void MakeBackdrop(HINSTANCE inst,HWND owner){
-    HIGHCONTRASTW hc{sizeof(hc)};
-    if(SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON))return;
-    auto lib=LoadLibraryExW(L"dwmapi.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);if(!lib)return;
-    using SetAttr=HRESULT(WINAPI*)(HWND,DWORD,LPCVOID,DWORD);
-    using Extend=HRESULT(WINAPI*)(HWND,const RECT*);
-    auto set=(SetAttr)GetProcAddress(lib,"DwmSetWindowAttribute");
-    auto extend=(Extend)GetProcAddress(lib,"DwmExtendFrameIntoClientArea");
-    if(set&&extend){
-        WNDCLASSW wc{};wc.lpfnWndProc=BackdropProc;wc.hInstance=inst;wc.lpszClassName=L"BattSkyMaterial";RegisterClassW(&wc);
-        HWND h=CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,wc.lpszClassName,L"",WS_POPUP,0,0,1,1,owner,nullptr,inst,nullptr);
-        RECT glass{-1,-1,-1,-1};int acrylic=3,rounded=2,dark=!g_light;
-        if(h&&SUCCEEDED(set(h,38,&acrylic,sizeof(acrylic)))&&SUCCEEDED(extend(h,&glass))){
-            set(h,33,&rounded,sizeof(rounded));set(h,20,&dark,sizeof(dark));backdrop=h;
-        }else if(h)DestroyWindow(h);
+// GDI paints the same foreground on black and white. The difference gives
+// uncovered area, including anti-aliased edges of text and weather glyphs.
+// Only that area receives the user's background opacity.
+struct CardSurface {
+    HDC dc=nullptr;
+    HBITMAP bitmap=nullptr;
+    HGDIOBJ old=nullptr;
+    DWORD* pixels=nullptr;
+    SIZE size{};
+    void Reset(){
+        if(dc&&old)SelectObject(dc,old);
+        if(bitmap)DeleteObject(bitmap);
+        if(dc)DeleteDC(dc);
+        dc=nullptr;bitmap=nullptr;old=nullptr;pixels=nullptr;size={};
     }
-    FreeLibrary(lib);
-}
+    ~CardSurface(){Reset();}
+    bool Render(int dpi,bool light,int transparency){
+        int width=MulDiv(320,dpi,96),height=MulDiv(CardHeight(),dpi,96);
+        if(!dc||width!=size.cx||height!=size.cy){
+            Reset();
+            BITMAPINFO bi{};
+            bi.bmiHeader={sizeof(BITMAPINFOHEADER),width,-height,1,32,BI_RGB};
+            dc=CreateCompatibleDC(nullptr);
+            void* bits=nullptr;
+            bitmap=CreateDIBSection(dc,&bi,DIB_RGB_COLORS,&bits,nullptr,0);
+            if(!dc||!bitmap||!bits){Reset();return false;}
+            old=SelectObject(dc,bitmap);pixels=static_cast<DWORD*>(bits);size={width,height};
+        }
+        size_t count=(size_t)width*height;
+        DrawCard(dc,dpi,light,RGB(0,0,0));GdiFlush();
+        std::vector<DWORD> black(pixels,pixels+count);
+        DrawCard(dc,dpi,light,RGB(255,255,255));GdiFlush();
+        const int bgAlpha=MulDiv(255,100-std::clamp(transparency,0,70),100);
+        const int radius=MulDiv(10,dpi,96);
+        for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+            auto i=(size_t)y*width+x;
+            int dx=radius-std::min(x,width-1-x),dy=radius-std::min(y,height-1-y);
+            if(dx>0&&dy>0&&(dx-.5)*(dx-.5)+(dy-.5)*(dy-.5)>radius*radius){pixels[i]=0;continue;}
+            DWORD b=black[i],w=pixels[i];
+            int uncovered=std::clamp(int((w>>8)&255)-int((b>>8)&255),0,255);
+            int base=(uncovered*bgAlpha+127)/255;
+            int alpha=255-uncovered+base;
+            auto channel=[&](int shift,int bg){return (DWORD)std::min(alpha,int((b>>shift)&255)+(base*bg+127)/255);};
+            pixels[i]=(DWORD(alpha)<<24)|(channel(16,light?243:44)<<16)|
+                      (channel(8,light?243:44)<<8)|channel(0,light?243:47);
+        }
+        return true;
+    }
+};
+CardSurface card;
 constexpr UINT_PTR kFadeTimer=104;
 int opacity=0,fadeTarget=0,fadeFrom=0;
 ULONGLONG fadeStart=0;
 int cardTransparency=14;
-void ApplyCardAlpha(HWND h){
+bool RenderCard(){
     HIGHCONTRASTW hc{sizeof(hc)};
     bool contrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON);
-    int alpha=contrast?opacity:MulDiv(opacity,100-cardTransparency,100);
-    SetLayeredWindowAttributes(h,0,(BYTE)alpha,LWA_ALPHA);
+    return card.Render(Dpi(),g_light,contrast?0:cardTransparency);
+}
+bool ApplyCardAlpha(HWND h,POINT* pos=nullptr){
+    if(!card.dc)return false;
+    POINT src{};BLENDFUNCTION blend{AC_SRC_OVER,0,(BYTE)opacity,AC_SRC_ALPHA};
+    return UpdateLayeredWindow(h,nullptr,pos,&card.size,card.dc,&src,0,&blend,ULW_ALPHA)!=FALSE;
 }
 void FadeStep(HWND h){
     double t=std::min(1.,(GetTickCount64()-fadeStart)/(fadeTarget?155.:110.));
     opacity=(int)std::round(fadeFrom+(fadeTarget-fadeFrom)*t*(2-t));
     ApplyCardAlpha(h);
-    if(backdrop&&opacity<100)ShowWindow(backdrop,SW_HIDE);
-    if(backdrop&&opacity>=100&&!IsWindowVisible(backdrop)){
-        RECT rc;GetWindowRect(h,&rc);
-        SetWindowPos(backdrop,h,rc.left,rc.top,rc.right-rc.left,rc.bottom-rc.top,SWP_NOACTIVATE|SWP_SHOWWINDOW);
-    }
     if(t>=1.){KillTimer(h,kFadeTimer);if(!fadeTarget)ShowWindow(h,SW_HIDE);}
 }
 void FadeTo(int alpha){
@@ -467,12 +489,7 @@ LRESULT CALLBACK CardProc(HWND h,UINT msg,WPARAM w,LPARAM l){
     if(msg==WM_NCHITTEST)return HTTRANSPARENT;
     if(msg==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
     if(msg==WM_ERASEBKGND)return 1;
-    if(msg==WM_PAINT){
-        PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);
-        HDC buffer=CreateCompatibleDC(dc);auto bmp=CreateCompatibleBitmap(dc,r.right,r.bottom);auto old=SelectObject(buffer,bmp);
-        DrawCard(buffer,Dpi(),g_light);BitBlt(dc,0,0,r.right,r.bottom,buffer,0,0,SRCCOPY);
-        SelectObject(buffer,old);DeleteObject(bmp);DeleteDC(buffer);EndPaint(h,&ps);return 0;
-    }
+    if(msg==WM_PAINT){PAINTSTRUCT ps;BeginPaint(h,&ps);EndPaint(h,&ps);return 0;}
     return DefWindowProcW(h,msg,w,l);
 }
 void HideCard(){FadeTo(0);}
@@ -483,12 +500,10 @@ void ShowCard(){
     auto area=mi.rcMonitor;int width=Px(320),height=Px(CardHeight()),gap=Px(8);
     int x=std::max<int>(area.left+gap,std::min<int>(anchor.right-width,area.right-width-gap));
     int y=bar.top-height-gap;if(y<area.top)y=bar.bottom+gap;
-    auto region=CreateRoundRectRgn(0,0,width+1,height+1,Px(20),Px(20));
-    if(!SetWindowRgn(g_tip,region,FALSE))DeleteObject(region);
-    SetWindowPos(g_tip,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW);
-    if(backdrop&&IsWindowVisible(backdrop))SetWindowPos(backdrop,g_tip,x,y,width,height,SWP_NOACTIVATE);
+    POINT pos{x,y};
+    if(!RenderCard()||!ApplyCardAlpha(g_tip,&pos)){HideCard();return;}
+    SetWindowPos(g_tip,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
     FadeTo(255);
-    InvalidateRect(g_tip,nullptr,FALSE);
 }
 
 LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
@@ -528,7 +543,7 @@ LRESULT CALLBACK WidgetProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 namespace widget {
 void SetCardTransparency(int percent){
     cardTransparency=std::clamp(percent,0,70);
-    if(g_tip)ApplyCardAlpha(g_tip);
+    if(g_tip&&IsWindowVisible(g_tip)&&RenderCard())ApplyCardAlpha(g_tip);
 }
 void SetColor(COLORREF c){g_color=c;Paint();}
 PixelImage RenderStrip(const std::vector<WidgetItem>& items,int dpi,bool light,COLORREF color){
@@ -568,10 +583,10 @@ bool Create(HINSTANCE inst, HWND notifyWnd, UINT clickMsg, bool lightTheme) {
 
     WNDCLASSW wc{};wc.lpfnWndProc=CardProc;wc.hInstance=inst;wc.lpszClassName=kTipClass;wc.style=CS_DROPSHADOW;
     RegisterClassW(&wc);
-    MakeBackdrop(inst,notifyWnd);
+
     opacity=fadeTarget=0;
     g_tip=CreateWindowExW(WS_EX_LAYERED|WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,kTipClass,L"",WS_POPUP,0,0,0,0,notifyWnd,nullptr,inst,nullptr);
-    if(g_tip)SetLayeredWindowAttributes(g_tip,0,0,LWA_ALPHA);
+
     g_lastDpi = Dpi();
     Paint();
     g_lastW = -1;
@@ -588,7 +603,7 @@ void Destroy() {
         PostMessageW(g_taskbar, WM_SIZE, SIZE_RESTORED, MAKELPARAM(r.right, r.bottom));
     }
     g_rebar = nullptr;
-    if(backdrop){DestroyWindow(backdrop);backdrop=nullptr;}
+    card.Reset();
     if (g_tip) { DestroyWindow(g_tip); g_tip = nullptr; }
     if (g_wnd) { DestroyWindow(g_wnd); g_wnd = nullptr; }
     g_taskbar = nullptr;
@@ -607,7 +622,7 @@ void SetItems(const std::vector<WidgetItem>& items, const std::wstring& tooltip)
 
 void SetLightTheme(bool light) {
     g_light = light;
-    if(g_tip)InvalidateRect(g_tip,nullptr,FALSE);
+    if(g_tip&&IsWindowVisible(g_tip)&&RenderCard())ApplyCardAlpha(g_tip);
     Paint();
 }
 

@@ -15,7 +15,7 @@ std::wstring Wide(const std::string& s){if(s.empty())return {};int n=MultiByteTo
 struct Handle {HINTERNET p;~Handle(){if(p)WinHttpCloseHandle(p);}};
 struct Response {DWORD status=0;std::string body;};
 Response Get(const wchar_t* host,const std::wstring& path) {
-    Response r;Handle session{WinHttpOpen(L"BattSkyra/0.3.1",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)};
+    Response r;Handle session{WinHttpOpen(L"BattSkyra/0.3.2",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)};
     if(!session.p)return r;WinHttpSetTimeouts(session.p,4000,4000,6000,6000);
     Handle connection{WinHttpConnect(session.p,host,INTERNET_DEFAULT_HTTPS_PORT,0)};if(!connection.p)return r;
     Handle request{WinHttpOpenRequest(connection.p,L"GET",path.c_str(),nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE)};if(!request.p)return r;
@@ -31,6 +31,34 @@ std::wstring Coordinates(const AppSettings&s){std::wostringstream out;out.imbue(
 bool OldEpoch(int64_t epoch,int hours){return epoch<=0||std::time(nullptr)-epoch>hours*3600;}
 void Failed(environment::Reading&r,DWORD status){r.stale=r.valid;r.summary.clear();r.detail=status==401||status==403?L"Проверьте API-ключ и доступный тариф":status==429?L"Лимит запросов — повтор позже":status==200?L"Некорректный ответ сервиса":L"Нет связи с сервисом";}
 int WeatherApiIcon(int code,bool day){switch(code){case 1000:return day?1:33;case 1003:return day?3:35;case 1006:case 1009:return 7;case 1030:case 1135:case 1147:return 11;case 1063:case 1150:case 1153:case 1180:case 1183:case 1240:return 12;case 1069:case 1072:case 1168:case 1171:case 1198:case 1201:case 1204:case 1207:case 1237:case 1249:case 1252:case 1261:case 1264:return 26;case 1066:case 1114:case 1117:case 1210:case 1213:case 1216:case 1219:case 1222:case 1225:case 1255:case 1258:return day?22:43;case 1087:case 1273:case 1276:case 1279:case 1282:return 15;case 1186:case 1189:case 1192:case 1195:case 1243:case 1246:return 18;default:return -1;}}
+}
+namespace releases {
+Result Select(const std::string& body,bool previews){
+    auto items=json::parse(body,nullptr,false);
+    if(!items.is_array())return {};
+    Result best;Version highest{};
+    best.ok=items.empty();
+    for(const auto& item:items){
+        if(!item.is_object()||!item.contains("draft")||!item.at("draft").is_boolean())continue;
+        if(item.at("draft").get<bool>())continue;
+        if(!item.contains("prerelease")||!item.at("prerelease").is_boolean()||
+           !item.contains("tag_name")||!item.at("tag_name").is_string())continue;
+        bool preview=item.at("prerelease").get<bool>();
+        auto tag=Wide(item.at("tag_name").get<std::string>());Version v{};
+        if(!Parse(tag,v))continue;
+        best.ok=true;
+        if(preview&&!previews)continue;
+        if(best.tag.empty()||v>highest||(v==highest&&best.preview&&!preview)){
+            highest=v;best.tag=tag;best.preview=preview;
+        }
+    }
+    return best;
+}
+Result Check(bool previews){
+    auto response=Get(L"api.github.com",std::wstring(L"/repos/")+repository+L"/releases?per_page=100");
+    if(response.status!=200)return {};
+    return Select(response.body,previews);
+}
 }
 namespace environment {
 static bool Condition(int code,bool day,int& icon,std::wstring& label){
@@ -131,22 +159,7 @@ bool SearchCities(const std::wstring& query,const std::wstring&,int,std::vector<
  if(places.empty()){error=L"Город не найден. Уточните название.";return false;}return true;
 }
 Snapshot Client::Poll(const AppSettings& s){
-    PollWeather(s);data.location=Coordinates(s);
-    auto now=GetTickCount64();
-    if(data.repo!=s.releaseRepo){data.repo=s.releaseRepo;data.release.clear();releaseDue=0;}
-    if(releases::Valid(data.repo)&&now>=releaseDue){
-        releaseDue=now+6ULL*3600000;
-        auto response=Get(L"api.github.com",L"/repos/"+data.repo+L"/releases/latest");
-        if(response.status==200)try{
-            auto result=json::parse(response.body);
-            auto tag=Wide(result.at("tag_name").get<std::string>());
-            if(!result.value("draft",false)&&!result.value("prerelease",false)){
-                data.release=releases::Newer(tag)?tag:L"";
-                releaseDue=now+24ULL*3600000;
-            }
-        }catch(const json::exception&){}
-    }
-    return data;
+    data.location=Coordinates(s);return PollWeather(s);
 }
 Snapshot Client::PollWeather(const AppSettings&s){const int source=s.ActiveSource();
  uint64_t now=GetTickCount64();auto coords=Coordinates(s);std::wstring identity=std::to_wstring(source)+L"|"+(source==0?s.weatherApiKey:source==1?s.accuweatherKey:L"")+L"|"+coords+L"|"+std::to_wstring(s.weatherMinutes)+L"|"+i18n::Code();if(identity!=weatherIdentity){weatherIdentity=identity;weatherDue=0;location.clear();data.weather={};}
