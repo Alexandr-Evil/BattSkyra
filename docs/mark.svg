@@ -1,0 +1,5 @@
+<svg width="256" height="256" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs><linearGradient id="gold" x1="38" y1="8" x2="66" y2="94" gradientUnits="userSpaceOnUse"><stop stop-color="#FFF500"/><stop offset=".52" stop-color="#FF9D00"/><stop offset="1" stop-color="#FF3D00"/></linearGradient><linearGradient id="orbit" x1="8" y1="30" x2="94" y2="82" gradientUnits="userSpaceOnUse"><stop stop-color="#00E5FF"/><stop offset=".52" stop-color="#0066FF"/><stop offset="1" stop-color="#D000FF"/></linearGradient></defs>
+<g stroke="url(#orbit)" stroke-linecap="round" fill="none"><path d="M8 58C15 35 37 25 53 20" stroke-width="5"/><path d="M15 73C33 94 67 91 88 66" stroke-width="7"/><path d="M55 17C84 4 99 22 96 39" stroke-width="4"/><path d="M5 65C18 86 49 87 78 70" stroke-width="3"/></g>
+<path d="M61 3L34 49L49 48L36 96L73 43L55 46Z" fill="url(#gold)" stroke="#FF9D00" stroke-width="1.2"/><path d="M57 12L39 47" stroke="#FFFDAA" stroke-width="1.5"/>
+</svg>
