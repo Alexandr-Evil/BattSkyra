@@ -1,0 +1,45 @@
+#pragma once
+#include <windows.h>
+#include <string>
+
+struct AppSettings {
+    std::wstring language=L"system";
+    int batteryMinutes=1;
+    int warningPercent=15; // 0 disables low battery notifications
+    static constexpr int WeatherApi=0, Accu=1, OpenMeteo=2;
+    int weatherSource=OpenMeteo;
+    bool enableWeatherApi=false, enableAccu=false;
+    int ActiveSource() const {
+        if(weatherSource==WeatherApi && enableWeatherApi && !weatherApiKey.empty())return WeatherApi;
+        if(weatherSource==Accu && enableAccu && !accuweatherKey.empty())return Accu;
+        return OpenMeteo;
+    }
+    bool precipitationAlerts=true;
+    std::wstring releaseRepo;
+    int weatherMinutes=30;
+    bool showBattery=true,showWeather=true;
+    bool showDate=false;
+    int themeMode=0; // 0 = follow Windows, 1 = light, 2 = dark
+    bool autostart=false;
+    bool locationFromSystem=false;
+    bool lockscreenEnabled=true;
+    int lockscreenScale=55;
+    COLORREF taskbarColor=CLR_INVALID,lockscreenColor=CLR_INVALID;
+    std::wstring city=L"Ташкент";
+    double latitude=41.3111,longitude=69.2797;
+    std::wstring weatherApiKey,accuweatherKey;
+    std::wstring lockscreenBackground;
+};
+namespace settings {
+AppSettings Load();
+bool Save(const AppSettings& s,std::wstring& error);
+// An immediate colour change must not save unrelated, unfinished form edits.
+bool SaveColors(COLORREF selected,std::wstring& error);
+bool SaveLanguage(const std::wstring&,std::wstring& error);
+bool SaveDate(bool enabled,std::wstring& error);
+bool SaveThemeMode(int mode,std::wstring& error);
+bool AutostartEnabled();
+bool SetAutostart(bool enabled);
+bool Validate(const AppSettings& s,std::wstring& error);
+std::wstring DataDirectory();
+}

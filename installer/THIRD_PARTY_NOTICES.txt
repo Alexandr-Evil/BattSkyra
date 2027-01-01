@@ -1,0 +1,13 @@
+BattSkyra incorporates code from Wedgu, an independent fork of Wireless Device Battery Monitor. Original copyright and license notices are retained in the source tree.
+
+License: GNU General Public License v3.0 or later (GPL-3.0-or-later). See LICENSE.txt.
+
+JSON for Modern C++ by Niels Lohmann and contributors: MIT License. See json-LICENSE.txt.
+
+Device driver implementations and protocol documentation retain their respective upstream attributions in the source files and documentation.
+
+Default weather: Open-Meteo https://open-meteo.com/ (data: CC BY 4.0). City lookup: Open-Meteo geocoding using GeoNames https://www.geonames.org/. https://creativecommons.org/licenses/by/4.0/ . Values are rounded, localized, mapped to icons and converted to local units. API terms: https://open-meteo.com/en/terms .
+
+Optional current weather: WeatherAPI.com https://www.weatherapi.com/ and AccuWeather https://www.accuweather.com/ . Use your own keys and comply with the respective service terms and quotas. HeadsetControl is optional and not bundled.
+
+Upstream: https://github.com/unioneon/Wedgu and https://github.com/krisgfx9/Wireless-Device-Battery-Monitor . See UPSTREAM-README.md and LOCAL-CHANGES.md in the matching source package for driver acknowledgements.

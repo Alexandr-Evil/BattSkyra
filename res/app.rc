@@ -1,0 +1,41 @@
+#include <winver.h>
+
+1 ICON "res/app.ico"
+1 24 "res/app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 0,3,0,0
+PRODUCTVERSION 0,3,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "BattSkyra - Device Battery & Weather Monitor"
+      VALUE "ProductName", "BattSkyra"
+      VALUE "FileVersion", "0.3.0"
+      VALUE "ProductVersion", "0.3.0"
+      VALUE "OriginalFilename", "BattSkyra.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+
+1001 RCDATA "res/locales/en.json"
+1002 RCDATA "res/locales/ru.json"
+1003 RCDATA "res/locales/es.json"
+1004 RCDATA "res/locales/zh-CN.json"
+1005 RCDATA "res/locales/fr.json"
+1006 RCDATA "res/locales/de.json"
+1007 RCDATA "res/locales/ar.json"
+1008 RCDATA "res/locales/pt.json"
+1009 RCDATA "res/locales/ja.json"
+1010 RCDATA "res/locales/ko.json"
+1011 RCDATA "res/locales/it.json"
+1012 RCDATA "res/locales/tr.json"
+1013 RCDATA "res/locales/hi.json"
